@@ -40,6 +40,9 @@ if not IS_RENDER:
 # -----------------------------
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-g1ytl#g@05!1(j7n8u(@i^lx^ez$!)133308&j*xd1_90p1gol')
 DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
+SECURE_COOKIES = os.getenv('SECURE_COOKIES', str(not DEBUG)).lower() in ('true', '1', 'yes')
+COOKIE_SAMESITE = os.getenv('COOKIE_SAMESITE', 'Lax')
+JWT_COOKIE_SAMESITE = os.getenv('JWT_COOKIE_SAMESITE', 'None')
 
 # Hostnames permitidos, incluidos los de Render.
 def parse_host(value: str) -> str:
@@ -71,6 +74,7 @@ if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(parse_host(RENDER_EXTERNAL_HOSTNAME))
 
 FRONTEND_URL = os.getenv('FRONTEND_URL', 'https://boostme-frontend-cpf1.onrender.com').strip()
+BACKEND_URL = os.getenv('BACKEND_URL', 'http://localhost:8000').rstrip('/')
 if FRONTEND_URL:
     ALLOWED_HOSTS.append(parse_host(FRONTEND_URL))
 
@@ -136,18 +140,18 @@ CORS_EXPOSE_HEADERS = [
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
-SECURE_HSTS_SECONDS = 31536000
+SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000'))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
 
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
+SESSION_COOKIE_SECURE = SECURE_COOKIES
+CSRF_COOKIE_SECURE = SECURE_COOKIES
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = 'Lax'
-CSRF_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_SAMESITE = COOKIE_SAMESITE
+CSRF_COOKIE_SAMESITE = COOKIE_SAMESITE
 SESSION_COOKIE_AGE = 3600
 
 # -----------------------------
@@ -165,14 +169,14 @@ SIMPLE_JWT = {
     'AUTH_COOKIE': 'access',
     'REFRESH_COOKIE': 'refresh',
     'AUTH_COOKIE_DOMAIN': os.getenv('AUTH_COOKIE_DOMAIN', ''),
-    'AUTH_COOKIE_SECURE': True,
+    'AUTH_COOKIE_SECURE': SECURE_COOKIES,
     'AUTH_COOKIE_HTTP_ONLY': True,
     'AUTH_COOKIE_PATH': '/',
-    'AUTH_COOKIE_SAMESITE': 'None',
+    'AUTH_COOKIE_SAMESITE': JWT_COOKIE_SAMESITE,
     'AUTH_COOKIE_REFRESH_TOKEN_PATH': '/',
-    'AUTH_COOKIE_REFRESH_TOKEN_SECURE': True,
+    'AUTH_COOKIE_REFRESH_TOKEN_SECURE': SECURE_COOKIES,
     'AUTH_COOKIE_REFRESH_TOKEN_HTTP_ONLY': True,
-    'AUTH_COOKIE_REFRESH_TOKEN_SAMESITE': 'None',
+    'AUTH_COOKIE_REFRESH_TOKEN_SAMESITE': JWT_COOKIE_SAMESITE,
 }
 
 # -----------------------------
@@ -435,6 +439,8 @@ AUTH_USER_MODEL = 'users.User'
 # -----------------------------
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+MEDIA_URL = '/media/'
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', BASE_DIR / 'media'))
 
 STORAGES = {
     'default': {

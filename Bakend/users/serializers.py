@@ -3,6 +3,7 @@ from .models import User, UserPlan, Transaction
 from django.utils import timezone
 from django.contrib.auth import authenticate  # ← Importar authenticate aquí
 from django.conf import settings
+import re
 
 class UserPlanSerializer(serializers.ModelSerializer):
     class Meta:
@@ -137,76 +138,67 @@ class UserSerializer(serializers.ModelSerializer):
         return data
 
 
+def generate_registration_username(email):
+    base_username = re.sub(r'[^a-zA-Z0-9_]', '', email.split('@', 1)[0])[:20] or 'usuario'
+    if len(base_username) < 3:
+        base_username = f'user_{base_username}'[:20]
+
+    username = base_username
+    suffix = 1
+    while User.objects.filter(username__iexact=username).exists():
+        suffix += 1
+        suffix_text = str(suffix)
+        username = f'{base_username[:20 - len(suffix_text)]}{suffix_text}'
+    return username
+
+
 class RegisterSerializer(serializers.ModelSerializer):
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, min_length=8)
     password2 = serializers.CharField(write_only=True)
-    wallet_address = serializers.CharField(required=True, allow_blank=False)
-    wallet_network = serializers.ChoiceField(choices=[('polygon', 'Polygon'), ('bsc', 'BSC'), ('tron', 'TRON')], default='polygon')
 
     class Meta:
         model = User
-        fields = ('email', 'username', 'password', 'password2', 'wallet_address', 'wallet_network')
-
-    def validate_wallet_address(self, value):
-        if not value:
-            raise serializers.ValidationError('La dirección de wallet es requerida.')
-
-        value = value.strip()
-
-        # EVM / BSC / Polygon (0x...)
-        if value.startswith('0x'):
-            if len(value) != 42:
-                raise serializers.ValidationError('La dirección de wallet debe comenzar con 0x y tener 42 caracteres.')
-            try:
-                int(value[2:], 16)
-            except ValueError:
-                raise serializers.ValidationError('La dirección de wallet debe ser hexadecimal.')
-            return value.lower()
-
-        # TRON (simple validation: starts with T and length 34, base58-like chars)
-        if value.startswith('T') and len(value) == 34:
-            if not re.match(r'^T[1-9A-HJ-NP-Za-km-z]{33}$', value):
-                raise serializers.ValidationError('Dirección TRON inválida.')
-            return value
-
-        # Bitcoin / Omni basic validation (starts with 1,3 or bc1)
-        if value.startswith('1') or value.startswith('3') or value.lower().startswith('bc1'):
-            if not re.match(r'^(1|3|bc1)[A-Za-z0-9]{25,64}$', value):
-                raise serializers.ValidationError('Dirección Bitcoin/Omni inválida.')
-            return value
-
-        raise serializers.ValidationError('Formato de dirección no soportado. Use EVM (0x...), TRON (T...) o Bitcoin (1/3/bc1).')
+        fields = ('first_name', 'last_name', 'email', 'password', 'password2')
 
     def validate(self, data):
         if data['password'] != data['password2']:
-            raise serializers.ValidationError("Las contraseñas no coinciden")
+            raise serializers.ValidationError({'password2': 'Las contraseñas no coinciden.'})
 
-        wallet_network = data.get('wallet_network')
-        wallet_address = data.get('wallet_address')
-
-        if wallet_network not in ('polygon', 'bsc', 'tron'):
-            raise serializers.ValidationError({'wallet_network': 'Red de wallet no soportada.'})
-
-        if wallet_network in ('polygon', 'bsc'):
-            if not re.match(r'^0x[a-fA-F0-9]{40}$', wallet_address or ''):
-                raise serializers.ValidationError({'wallet_address': 'La dirección debe ser un formato EVM válido (0x...).'})
-        elif wallet_network == 'tron':
-            if not re.match(r'^T[1-9A-HJ-NP-Za-km-z]{33}$', wallet_address or ''):
-                raise serializers.ValidationError({'wallet_address': 'Dirección TRON inválida.'})
+        password = data['password']
+        if not re.search(r'[A-Z]', password):
+            raise serializers.ValidationError({'password': 'La contraseña debe contener al menos una letra mayúscula.'})
+        if not re.search(r'[a-z]', password):
+            raise serializers.ValidationError({'password': 'La contraseña debe contener al menos una letra minúscula.'})
+        if not re.search(r'[0-9]', password):
+            raise serializers.ValidationError({'password': 'La contraseña debe contener al menos un número.'})
 
         return data
 
+    def validate_email(self, value):
+        normalized_email = value.strip().lower()
+        if User.objects.filter(email__iexact=normalized_email).exists():
+            raise serializers.ValidationError('Ya existe una cuenta con este email.')
+        return normalized_email
+
     def create(self, validated_data):
+        validated_data.pop('password2')
+        validated_data['username'] = generate_registration_username(validated_data['email'])
         try:
             # Intentar crear el usuario usando create_user estándar
             user = User.objects.create_user(
                 username=validated_data['username'],
                 email=validated_data['email'],
                 password=validated_data['password'],
-                is_active=False,
-                is_email_verified=False,
+                first_name=validated_data['first_name'],
+                last_name=validated_data['last_name'],
+                is_active=True,
+                is_email_verified=True,
                 has_financial_activation=False,
-                wallet_address=validated_data['wallet_address'],
-                wallet_network=validated_data.get('wallet_network', 'polygon')
+                wallet_address=None,
+                wallet_network=None,
             )
             return user
         except RecursionError as e:
@@ -214,10 +206,12 @@ class RegisterSerializer(serializers.ModelSerializer):
             user = User(
                 username=validated_data['username'],
                 email=validated_data['email'],
-                wallet_address=validated_data['wallet_address'],
-                wallet_network=validated_data.get('wallet_network', 'polygon'),
-                is_active=False,
-                is_email_verified=False,
+                first_name=validated_data['first_name'],
+                last_name=validated_data['last_name'],
+                wallet_address=None,
+                wallet_network=None,
+                is_active=True,
+                is_email_verified=True,
                 has_financial_activation=False
             )
             user.set_password(validated_data['password'])

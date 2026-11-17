@@ -1,17 +1,38 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../../contexts/AuthContext";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { API_BASE_URL, PLANS_API_BASE_URL } from "../../Base";
-import { Wallet, Target, Gift, Users, Crown, Star, Check, ArrowRight, Mail, Loader2, AlertCircle } from "lucide-react";
+import { Wallet, Star, Check, ArrowRight, Mail, Loader2, AlertCircle } from "lucide-react";
 import Web3 from "web3";
 
 const buildPlansUrl = () => `${PLANS_API_BASE_URL}/plans/`;
 
+const getPlanFeatures = (features) => {
+  if (Array.isArray(features)) {
+    return features.map((feature) => String(feature).trim()).filter(Boolean);
+  }
+
+  if (typeof features !== 'string' || !features.trim()) {
+    return [];
+  }
+
+  const trimmedFeatures = features.trim();
+
+  try {
+    const parsedFeatures = JSON.parse(trimmedFeatures);
+    if (Array.isArray(parsedFeatures)) {
+      return parsedFeatures.map((feature) => String(feature).trim()).filter(Boolean);
+    }
+  } catch {
+    // Plain-text plan features are stored one per line.
+  }
+
+  return trimmedFeatures.split(/\r?\n/).map((feature) => feature.trim()).filter(Boolean);
+};
+
 const Plans = () => {
-  const { user, loading, isAuthenticated, logout, setUser, setAccessToken, setIsAuthenticated } = useAuth();
+  const { user, loading, isAuthenticated, setUser, setIsAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const isLoggedIn = Boolean(user && isAuthenticated && !loading);
 
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -19,7 +40,6 @@ const Plans = () => {
   const [error, setError] = useState("");
   const [showPlans, setShowPlans] = useState(false);
   const [showVerification, setShowVerification] = useState(false);
-  const [isVerifying, setIsVerifying] = useState(false);
   const [walletConnected, setWalletConnected] = useState(false);
   const [web3, setWeb3] = useState(null);
   const [account, setAccount] = useState(null);
@@ -77,11 +97,6 @@ const Plans = () => {
   /* ========================
      TRANSFERENCIA
   ======================== */
-  const handleLogout = async () => {
-    await logout();
-    navigate('/');
-  };
-
   const transferUSDT = async (amount) => {
     try {
       const contract = new web3.eth.Contract(
@@ -156,7 +171,7 @@ const Plans = () => {
       if (!t) return null;
       try {
         return JSON.parse(t);
-      } catch (err) {
+      } catch {
         console.error('Invalid JSON response:', t);
         return null;
       }
@@ -216,129 +231,15 @@ const Plans = () => {
   }
 
   return (
-    <div className="min-h-screen bg-white">
-      <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
-          <div className="flex items-center gap-3">
-            <img src="/static/Logo Boostme.png" alt="BoostMe logo" className="h-10 w-auto rounded-2xl" />
-            <div>
-              <h1 className="text-xl font-bold text-[var(--brand-900)] sm:text-2xl">BoostMe</h1>
-              <p className="text-sm text-slate-500">Tu panel diario</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[0.65rem] font-semibold tracking-[0.06em] text-slate-700 leading-none">
-              {user?.plan_name ? `Plan ${user.plan_name}` : 'Plan Free'}
-            </span>
-            <button
-              onClick={handleLogout}
-              className="hidden rounded-lg bg-[var(--brand-900)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#111c33] md:inline-flex"
-            >
-              Cerrar Sesión
-            </button>
-          </div>
-        </div>
-
-        <nav className="mx-auto mt-4 hidden max-w-7xl md:flex md:justify-center">
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${location.pathname === '/dashboard' ? 'text-[var(--brand-900)]' : ''}`}
-              onClick={() => navigate('/dashboard')}
-            >
-              <Wallet className="h-5 w-5" />
-              <span>Inicio</span>
-            </button>
-            <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${location.pathname === '/dashboard/tasks' ? 'text-[var(--brand-900)]' : ''}`}
-              onClick={() => navigate('/dashboard/tasks')}
-            >
-              <Target className="h-5 w-5" />
-              <span>Tareas</span>
-            </button>
-            <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${location.pathname === '/dashboard/referidos' || location.pathname === '/referidos' ? 'text-[var(--brand-900)]' : ''}`}
-              onClick={() => navigate('/dashboard/referidos')}
-            >
-              <Users className="h-5 w-5" />
-              <span>Referidos</span>
-            </button>
-            <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${location.pathname === '/dashboard/profile' || location.pathname === '/Profile' ? 'text-[var(--brand-900)]' : ''}`}
-              onClick={() => navigate('/dashboard/profile')}
-            >
-              <Users className="h-5 w-5" />
-              <span>Perfil</span>
-            </button>
-            <button
-              className="flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)]"
-              onClick={() => navigate('/deposit')}
-            >
-              <Crown className="h-4 w-4" />
-              <span>Planes</span>
-            </button>
-            <button
-              className="flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)]"
-              onClick={() => navigate('/dashboard/bonuses')}
-            >
-              <Gift className="h-4 w-4" />
-              <span>Bonos</span>
-            </button>
-          </div>
-        </nav>
-      </header>
-
-      <div className="max-w-7xl mx-auto px-4 py-8 md:px-8">
-        <div className="bg-white max-w-3xl mx-auto px-4 py-8 flex flex-col gap-6">
-
-          {/* HEADER */}
-          <div className="text-center">
-            <h1 className="text-2xl font-bold text-[var(--brand-900)] mb-1">
-              {isLoggedIn ? "Planes BoostMe" : "¡Bienvenido a BoostMe!"}
-            </h1>
-            <p className="text-gray-500">
-              {isLoggedIn
-                ? "Elige el plan que mejor se adapte a tu crecimiento."
-                : "Explora los planes y activa tu cuenta cuando quieras."}
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            {user?.has_financial_activation && (
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-sm text-slate-700">
-                <div className="inline-flex items-center gap-2">
-                  <Star className="h-4 w-4 text-blue-600" />
-                  <span>Plan actual: {user.plan_name}</span>
-                </div>
-              </div>
-            )}
-
-            {isLoggedIn && !walletConnected && (
-              <button
-                onClick={connectWallet}
-                className="rounded-2xl bg-slate-900 px-6 py-3 text-white transition hover:bg-slate-800"
-              >
-                Conectar Trust Wallet
-              </button>
-            )}
-
-            {!isLoggedIn && (
-              <div className="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700">
-                Mira los planes aquí. Inicia sesión para activar uno y empezar a usar tus beneficios.
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
+    <div className={`catalog-page plans-page home-inspired-catalog min-h-screen ${isAuthenticated ? 'authenticated-plans' : ''}`}>
       {/* PLANES */}
       {showPlans && !selectedPlan && (
-        <div>
-          <h2 className="text-center text-xl font-semibold mb-6">
+        <main className="plans-list-section mx-auto w-full max-w-7xl px-4 py-8 md:px-8">
+          <h1 className="mb-6 text-center text-2xl font-bold text-[var(--brand-900)]">
             Selecciona tu Plan
-          </h2>
+          </h1>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="catalog-list mx-auto grid w-full grid-cols-1 gap-6 md:grid-cols-2">
             {plans.map((plan) => (
               <div
                 key={plan.slug || plan.name}
@@ -353,10 +254,10 @@ const Plans = () => {
                     price: Number(plan.price || 0),
                     isFree: Boolean(plan.is_free),
                     recommended: Boolean(plan.recommended),
-                    features: Array.isArray(plan.features) ? plan.features : []
+                    features: getPlanFeatures(plan.features)
                   });
                 }}
-                className={`relative bg-white rounded-2xl p-6 shadow hover:-translate-y-1 hover:shadow-lg transition cursor-pointer
+                className={`catalog-card relative bg-white rounded-2xl p-6 shadow hover:-translate-y-1 hover:shadow-lg transition cursor-pointer
                   ${plan.recommended && "border-2 border-blue-600"}
                   ${plan.is_free && "border-2 border-emerald-500"}
                 `}
@@ -381,21 +282,21 @@ const Plans = () => {
                 </p>
 
                 <ul className="space-y-2 mb-6">
-                  {(Array.isArray(plan.features) ? plan.features : []).map((f, i) => (
-                    <li key={i} className="flex items-center gap-2 text-gray-600">
-                      <Check className="w-4 h-4 text-emerald-500" />
+                  {getPlanFeatures(plan.features).map((f, i) => (
+                    <li key={`${plan.slug || plan.name}-${i}`} className="flex items-center gap-2 text-gray-600">
+                      <Check className="catalog-plan-check h-4 w-4 shrink-0" />
                       {f}
                     </li>
                   ))}
                 </ul>
 
-                <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800">
+                <button className="catalog-card-action flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800">
                   Seleccionar <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
             ))}
           </div>
-        </div>
+        </main>
       )}
 
       {/* FORM */}
@@ -438,6 +339,16 @@ const Plans = () => {
             </div>
           )}
 
+          {!selectedPlan.isFree && !walletConnected && (
+            <button
+              type="button"
+              onClick={connectWallet}
+              className="mb-3 w-full rounded-lg border border-sky-200 bg-sky-50 py-3 font-semibold text-sky-800 transition hover:bg-sky-100"
+            >
+              Conectar Trust Wallet
+            </button>
+          )}
+
           <button
             type="submit"
             disabled={isLoading}
@@ -452,4 +363,3 @@ const Plans = () => {
 };
 
 export default Plans;
-

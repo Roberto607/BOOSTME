@@ -375,6 +375,7 @@ const VerifyWallet = () => {
   const [lastSignature, setLastSignature] = useState(null);
   const [lastResponseText, setLastResponseText] = useState(null);
   const [signRequested, setSignRequested] = useState(false);
+  const [attemptedTxFallback, setAttemptedTxFallback] = useState(false);
   const [tronReady, setTronReady] = useState(false);
   const [checkingTron, setCheckingTron] = useState(false);
   const [instruction, setInstruction] = useState('');
@@ -703,6 +704,65 @@ const VerifyWallet = () => {
       if (!responseForParsing.ok) {
         const errMsg = (data && (data.error || data.detail)) || lastResponseText || 'Error al verificar la wallet.';
         setError(errMsg);
+
+        // If TRON message signature was rejected by backend, try a single transaction-sign fallback
+        try {
+          const parsedCode = data && data.code ? data.code : null;
+          if (walletNetwork === 'tron' && parsedCode === 'invalid_signature' && !attemptedTxFallback) {
+            console.log('[BoostMe] Backend rejected message signature; attempting transaction-sign fallback');
+            setAttemptedTxFallback(true);
+            // Attempt minimal tx fallback
+            const tronWeb = window.tronWeb || window.tronLink?.tronWeb;
+            if (tronWeb) {
+              setInstruction('Intentando fallback con firma de transacción (1/1)...');
+              let tx = null;
+              try {
+                if (tronWeb.transactionBuilder && typeof tronWeb.transactionBuilder.createTransaction === 'function') {
+                  tx = await tronWeb.transactionBuilder.createTransaction({ to_address: walletAddress, owner_address: currentAddress || walletAddress, amount: 0 });
+                } else if (tronWeb.transactionBuilder && typeof tronWeb.transactionBuilder.sendTrx === 'function') {
+                  tx = await tronWeb.transactionBuilder.sendTrx(walletAddress, 0, currentAddress || walletAddress);
+                }
+              } catch (e) {
+                console.warn('[BoostMe] fallback build tx failed', e);
+                tx = null;
+              }
+
+              if (tx) {
+                try {
+                  const signedTx = await tronWeb.trx.sign(tx);
+                  console.log('[BoostMe] Transacción firmada (fallback auto):', signedTx);
+                  setLastSignature(typeof signedTx === 'string' ? signedTx : JSON.stringify(signedTx));
+                  const resp2 = await fetch(`${API_BASE_URL}/verify-wallet/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ wallet_address: walletAddress, wallet_network: walletNetwork, nonce, signed_tx: signedTx })
+                  });
+
+                  const d2 = await (async () => { try { return await resp2.json(); } catch (e) { return { raw: await resp2.text() }; } })();
+                  if (resp2.ok) {
+                    setSuccess(d2?.message || 'Wallet verificada correctamente (fallback).');
+                    sessionStorage.removeItem('walletVerificationData');
+                    setTimeout(() => navigate('/dashboard', { replace: true }), 1200);
+                    setLoading(false);
+                    setSignRequested(false);
+                    return;
+                  } else {
+                    setError((d2 && (d2.error || d2.detail)) || JSON.stringify(d2) || 'Fallback failed');
+                    setLoading(false);
+                    setSignRequested(false);
+                    return;
+                  }
+                } catch (signErr) {
+                  console.error('[BoostMe] fallback auto sign failed', signErr);
+                }
+              }
+            }
+          }
+        } catch (fallbackErr) {
+          console.warn('[BoostMe] Error during fallback attempt', fallbackErr);
+        }
+
         setLoading(false);
         setSignRequested(false);
         return;

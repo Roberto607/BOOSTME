@@ -13,7 +13,6 @@ import {
   Clock3,
   BadgeCheck
 } from 'lucide-react';
-import { profileService } from '../../services/profileService';
 const Profile = () => {
   const { user, updateUserProfile } = useAuth();
   
@@ -251,7 +250,9 @@ const Profile = () => {
 
             {/* VIEW MODE */}
             <div style={{ display: isEditing ? 'none' : 'block' }} className="space-y-2">
-              <h2 className="text-xl font-bold text-gray-800">{profileData.username}</h2>
+              <h2 className="text-xl font-bold text-gray-800">
+                {user?.full_name || [user?.first_name, user?.last_name].filter(Boolean).join(' ') || profileData.username}
+              </h2>
               <p className="text-gray-500">{profileData.email}</p>
               {profileData.bio ? <p className="text-gray-600">{profileData.bio}</p> : <p className="text-gray-400">Aún no agregaste una biografía.</p>}
               {(profileData.city || profileData.country) ? (

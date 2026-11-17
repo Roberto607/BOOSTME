@@ -34,6 +34,15 @@ const ProtectedRoute = ({ children }) => {
   return children;
 };
 
+const DepositPage = () => {
+  const { isAuthenticated, loading, user } = useAuth();
+
+  if (loading) return <LoadingScreen />;
+  return isAuthenticated && user
+    ? <Dashboard />
+    : <Plans />;
+};
+
 const AppRoutes = () => {
   return (
     <Routes>
@@ -51,7 +60,7 @@ const AppRoutes = () => {
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password/:uidb64/:token" element={<ResetPassword />} />
       <Route path="/Profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-      <Route path="/deposit" element={<Plans />} />
+      <Route path="/deposit" element={<DepositPage />} />
       <Route path="/bonuses" element={<Bonuses />} />
       <Route path="/Referidos" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
       <Route path="/referidos" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />

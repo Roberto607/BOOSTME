@@ -64,81 +64,66 @@ class RegistrationFailureHandlingTests(TestCase):
 
         with patch('users.signals.UserPlan.objects.create', side_effect=Exception('plan-failed')):
             response = client.post('/api/users/register/', {
-                'username': 'planfailuser',
+                'first_name': 'Plan',
+                'last_name': 'Failure',
                 'email': 'planfailuser@example.com',
                 'password': 'Password123!',
-                'wallet_address': '0x1111111111111111111111111111111111111111',
-                'wallet_network': 'polygon'
+                'password2': 'Password123!',
             }, format='json')
 
         self.assertEqual(response.status_code, 201)
         self.assertTrue(User.objects.filter(email='planfailuser@example.com').exists())
 
 
-class RegisterVerificationLinkTests(TestCase):
-    @override_settings(DEBUG=False, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
-    def test_register_returns_201_when_serializer_fails(self):
+class RegistrationTests(TestCase):
+    def test_register_creates_account_without_wallet_and_allows_email_login(self):
         client = APIClient()
-
-        with patch('users.views.UserSerializer') as serializer_cls:
-            serializer_cls.side_effect = Exception('serializer-failed')
-            response = client.post('/api/users/register/', {
-                'username': 'serializerfailuser',
-                'email': 'serializerfailuser@example.com',
-                'password': 'Password123!',
-                'wallet_address': '0x1111111111111111111111111111111111111111',
-                'wallet_network': 'polygon'
-            }, format='json')
-
-        self.assertEqual(response.status_code, 201)
-
-    @override_settings(DEBUG=False, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
-    def test_register_returns_verification_link_as_fallback(self):
-        client = APIClient()
-
         response = client.post('/api/users/register/', {
-            'username': 'manualverify1',
+            'first_name': 'Ada',
+            'last_name': 'Lovelace',
             'email': 'manualverify1@example.com',
             'password': 'Password123!',
             'password2': 'Password123!',
         }, format='json')
 
         self.assertEqual(response.status_code, 201)
-        self.assertIn('verification_link', response.data)
-        self.assertTrue(response.data['verification_link'].startswith('http'))
-
-    def test_register_accepts_tron_wallet_network(self):
-        client = APIClient()
         User = get_user_model()
+        user = User.objects.get(email='manualverify1@example.com')
+        self.assertEqual(user.first_name, 'Ada')
+        self.assertEqual(user.last_name, 'Lovelace')
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.is_email_verified)
+        self.assertIsNone(user.wallet_address)
+        self.assertNotIn('next_step', response.data)
+        self.assertEqual(response.data['user']['first_name'], 'Ada')
+        self.assertEqual(response.data['user']['last_name'], 'Lovelace')
+        self.assertEqual(response.data['user']['full_name'], 'Ada Lovelace')
 
-        response = client.post('/api/users/register/', {
-            'username': 'tronuser',
-            'email': 'tronuser@example.com',
+        login_response = client.post('/api/users/login/', {
+            'email': 'manualverify1@example.com',
             'password': 'Password123!',
-            'wallet_address': 'TQ5LFpM4grzY2Qan9P6zGt3kJKRQ4uBeeN',
-            'wallet_network': 'tron'
         }, format='json')
+        self.assertEqual(login_response.status_code, 200)
+        self.assertEqual(login_response.data['user']['full_name'], 'Ada Lovelace')
 
-        self.assertEqual(response.status_code, 201)
-        self.assertTrue(User.objects.filter(email='tronuser@example.com').exists())
-        self.assertEqual(response.data.get('wallet_address'), 'TQ5LFpM4grzY2Qan9P6zGt3kJKRQ4uBeeN')
-        self.assertEqual(response.data.get('wallet_network'), 'tron')
-        self.assertIn('next_step', response.data)
-        self.assertIn('wallet_verification_nonce', response.data)
+        client.force_authenticate(user=user)
+        profile_response = client.get('/api/users/profile/')
+        self.assertEqual(profile_response.status_code, 200)
+        self.assertEqual(profile_response.data['first_name'], 'Ada')
+        self.assertEqual(profile_response.data['last_name'], 'Lovelace')
+        self.assertEqual(profile_response.data['full_name'], 'Ada Lovelace')
 
-    def test_register_rejects_invalid_wallet_network(self):
-        client = APIClient()
-
-        response = client.post('/api/users/register/', {
-            'username': 'badnetwork',
-            'email': 'badnetwork@example.com',
+    def test_register_rejects_password_confirmation_mismatch(self):
+        response = APIClient().post('/api/users/register/', {
+            'first_name': 'Test',
+            'last_name': 'User',
+            'email': 'mismatch@example.com',
             'password': 'Password123!',
-            'wallet_address': '0x1111111111111111111111111111111111111111',
-            'wallet_network': 'solana'
+            'password2': 'Different123!',
         }, format='json')
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.data.get('code'), 'invalid_wallet_network')
+        self.assertEqual(response.data.get('code'), 'password_mismatch')
 
 
 class LoginViewTests(TestCase):
@@ -162,3 +147,16 @@ class LoginViewTests(TestCase):
         self.assertIn('access', response.data)
         self.assertIn('refresh', response.data)
         self.assertEqual(response.data['user']['email'], user.email)
+
+
+class LogoutViewTests(TestCase):
+    def test_logout_clears_auth_cookies_without_an_active_access_token(self):
+        client = APIClient()
+        client.cookies['access'] = 'expired-access-token'
+        client.cookies['refresh'] = 'stale-refresh-token'
+
+        response = client.post('/api/users/logout/', {}, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.cookies['access']['max-age'], 0)
+        self.assertEqual(response.cookies['refresh']['max-age'], 0)

@@ -21,6 +21,5 @@ urlpatterns = [
 handler404 = custom_not_found
 handler500 = custom_not_found
 
-# En producción, no servir archivos estáticos con Django
-if not settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Servir archivos multimedia subidos en todos los entornos locales y desplegados.
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

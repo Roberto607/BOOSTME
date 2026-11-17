@@ -199,10 +199,24 @@ export const AuthProvider = ({ children }) => {
         }
     }, [updateAuthState]);
 
-    const logout = useCallback(() => {
+    const logout = useCallback(async () => {
+        const response = await fetch(`${API_BASE_URL}/logout/`, {
+            method: 'POST',
+            headers: buildAuthHeaders({
+                'Content-Type': 'application/json',
+            }),
+            credentials: 'include',
+            body: JSON.stringify({})
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(errorText || `Error al cerrar sesión (${response.status})`);
+        }
+
         clearAuthData();
         navigate('/');
-    }, [navigate, clearAuthData]);
+    }, [buildAuthHeaders, navigate, clearAuthData]);
 
     // Inicialización: comprobar sesión usando cookies en el backend
     useEffect(() => {

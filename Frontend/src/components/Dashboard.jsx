@@ -15,14 +15,16 @@ import {
   CheckCircle2,
   ArrowRight,
   Flame,
-  Clock3
+  Clock3,
+  LogOut,
+  UserRound
 } from 'lucide-react';
-import brandLogo from '../../static/Logo Boostme.png';
 // Dashboard styles moved to Tailwind in index.css and component classes
 import Profile from './Perfil/Profile';
 import TasksList from './Tasks/TasksList';
 import Referidos from './Referidos/Referidos';
 import Bonuses from './Bonuses/bonuses';
+import Plans from './Plans/Plans';
 
 const Dashboard = () => {
   const { user, logout } = useAuth();
@@ -30,6 +32,7 @@ const Dashboard = () => {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [currentView, setCurrentView] = useState('dashboard');
+  const [navVisible, setNavVisible] = useState(true);
 
   const [userBalance, setUserBalance] = useState({
     purchased: 0,
@@ -77,9 +80,9 @@ const Dashboard = () => {
   const progressPercent = Math.min(100, Math.round(((userBalance.earned + userBalance.purchased) / Math.max(1, userBalance.weeklyLimit * 2)) * 100));
   const streakValue = user?.user_plan?.plan_name ? 4 : 2;
   const recommendedActions = [
-    { title: 'Completa una tarea', description: 'Sigue acumulando BOOST', action: () => setCurrentView('tasks') },
-    { title: 'Reclama un bono', description: 'Activa recompensas disponibles', action: () => setCurrentView('bonuses') },
-    { title: 'Invita a un amigo', description: 'Gana más por referidos', action: () => setCurrentView('referrals') }
+    { title: 'Completa una tarea', description: 'Sigue acumulando BOOST', action: () => navigate('/dashboard/tasks') },
+    { title: 'Reclama un bono', description: 'Activa recompensas disponibles', action: () => navigate('/dashboard/bonuses') },
+    { title: 'Invita a un amigo', description: 'Gana más por referidos', action: () => navigate('/dashboard/referidos') }
   ];
   const achievements = [
     { title: 'Racha activa', text: `${streakValue} días seguidos` },
@@ -90,7 +93,9 @@ const Dashboard = () => {
   useEffect(() => {
     const path = location.pathname.toLowerCase();
 
-    if (path === '/dashboard') {
+    if (path === '/deposit') {
+      setCurrentView('plans');
+    } else if (path === '/dashboard') {
       setCurrentView('dashboard');
     } else if (path === '/dashboard/tasks') {
       setCurrentView('tasks');
@@ -127,9 +132,39 @@ const Dashboard = () => {
     loadUserData();
   }, [user, location.pathname]);
 
+  useEffect(() => {
+    const previousScrollPositions = new WeakMap();
+
+    const handleScroll = (event) => {
+      const scrollTarget = event.target;
+      const isDocumentScroll = scrollTarget === document
+        || scrollTarget === document.documentElement
+        || scrollTarget === document.body;
+      const currentScrollY = isDocumentScroll ? window.scrollY : scrollTarget.scrollTop;
+      const previousScrollY = previousScrollPositions.get(scrollTarget) ?? currentScrollY;
+
+      if (menuOpen || currentScrollY <= 24) {
+        setNavVisible(true);
+      } else if (currentScrollY > previousScrollY + 4) {
+        setNavVisible(false);
+      } else if (currentScrollY < previousScrollY - 4) {
+        setNavVisible(true);
+      }
+
+      previousScrollPositions.set(scrollTarget, currentScrollY);
+    };
+
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', handleScroll, true);
+  }, [menuOpen]);
+
   const handleLogout = async () => {
-    await logout();
-    navigate('/');
+    try {
+      await logout();
+    } catch (error) {
+      console.error('Error al cerrar sesión:', error);
+      window.alert('No se pudo cerrar sesión. Verifica tu conexión e inténtalo nuevamente.');
+    }
   };
 
   const handleDepositClick = () => {
@@ -152,68 +187,58 @@ const Dashboard = () => {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[linear-gradient(180deg,#f8fbff_0%,#eef8ff_100%)] text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/85 px-4 py-4 shadow-sm backdrop-blur-xl md:px-8" style={{ borderBottom: '1px solid rgba(148,163,184,0.15)' }}>
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img src={brandLogo} alt="BoostMe logo" className="h-10 w-auto rounded-2xl" />
-            <div>
-              <h1 className="text-xl font-bold text-[var(--brand-900)] sm:text-2xl">BoostMe</h1>
-              <p className="text-sm text-slate-500">Tu panel diario</p>
+    <div className="dashboard-shell flex min-h-screen flex-col bg-[linear-gradient(180deg,#f8fbff_0%,#eef8ff_100%)] text-slate-900">
+      <header className={`dashboard-topbar dashboard-header-fixed px-4 py-3 md:px-8 ${navVisible || menuOpen ? '' : 'dashboard-header-hidden'}`}>
+        <div className="dashboard-topbar-inner mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          <div className="dashboard-brand flex items-center gap-3">
+            <div className="dashboard-brand-avatar">
+              <UserRound size={23} aria-hidden="true" />
+              {(user?.photo_url || user?.photoURL || user?.photo) && (
+                <img
+                  src={user.photo_url || user.photoURL || user.photo}
+                  alt=""
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none';
+                  }}
+                />
+              )}
+            </div>
+            <div className="dashboard-brand-copy">
+              <h1 className="dashboard-brand-title text-xl font-bold text-[var(--brand-900)] sm:text-2xl">
+                {user?.first_name
+                  ? `${user.first_name} ${user.last_name || ''}`.trim()
+                  : user?.username || 'Usuario'}
+              </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            {(user?.has_financial_activation || userPlan.name !== 'Free') && (
-              <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700 shadow-sm">
-                Plan {userPlan.name}
-              </span>
+          <nav className="dashboard-nav dashboard-nav-wrap hidden max-w-7xl items-center justify-center gap-3 lg:flex">
+          <div className="flex flex-nowrap items-center justify-center gap-3">
+            {currentView !== 'dashboard' && (
+              <button
+                className="dashboard-nav-link flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)]"
+                onClick={() => navigate('/dashboard')}
+              >
+                <Wallet className="h-5 w-5" />
+                <span>Inicio</span>
+              </button>
             )}
-            <button
-              className="hidden rounded-lg bg-[var(--brand-900)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#111c33] md:inline-flex"
-              onClick={handleLogout}
-            >
-              Cerrar Sesión
-            </button>
-            <button
-              className="inline-flex rounded-lg border border-slate-200 bg-white p-2 text-[var(--brand-900)] shadow-sm md:hidden"
-              onClick={() => setMenuOpen(!menuOpen)}
-              aria-label="Abrir menú"
-            >
-              {menuOpen ? <X size={22} /> : <Menu size={22} />}
-            </button>
-          </div>
-        </div>
-
-        <p className="mx-auto mt-3 max-w-7xl text-center text-sm font-semibold text-[var(--brand-900)] sm:text-base md:text-left">
-          ¡Hola, {user?.username || "Usuario"}!
-        </p>
-
-        <nav className="mx-auto mt-4 hidden max-w-7xl md:flex md:justify-center">
-          <div className="flex flex-wrap items-center justify-center gap-3">
             <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'dashboard' ? 'text-[var(--brand-900)]' : ''}`}
-              onClick={() => navigate('/dashboard')}
-            >
-              <Wallet className="h-5 w-5" />
-              <span>Inicio</span>
-            </button>
-            <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'tasks' ? 'text-[var(--brand-900)]' : ''}`}
+              className={`dashboard-nav-link flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'tasks' ? 'dashboard-nav-link-active text-[var(--brand-900)]' : ''}`}
               onClick={() => navigate('/dashboard/tasks')}
             >
               <Target className="h-5 w-5" />
               <span>Tareas</span>
             </button>
             <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'referrals' ? 'text-[var(--brand-900)]' : ''}`}
+              className={`dashboard-nav-link flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'referrals' ? 'dashboard-nav-link-active text-[var(--brand-900)]' : ''}`}
               onClick={() => navigate('/dashboard/referidos')}
             >
               <Users className="h-5 w-5" />
               <span>Referidos</span>
             </button>
             <button 
-              className={`flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'profile' ? 'text-[var(--brand-900)]' : ''}`}
+              className={`dashboard-nav-link flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'profile' ? 'dashboard-nav-link-active text-[var(--brand-900)]' : ''}`}
               onClick={() => navigate('/dashboard/profile')}
             >
               <Users className="h-5 w-5" />
@@ -221,46 +246,67 @@ const Dashboard = () => {
             </button>
             <button
               onClick={handleDepositClick}
-              className="flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)]"
+              className={`dashboard-nav-link flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'plans' ? 'dashboard-nav-link-active text-[var(--brand-900)]' : ''}`}
             >
               <Crown className="h-4 w-4" />
               <span>Planes</span>
             </button>
             <button
               onClick={() => navigate('/dashboard/bonuses')}
-              className="flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)]"
+              className={`dashboard-nav-link flex items-center gap-1 rounded-full border border-transparent bg-white px-4 py-2 text-sm font-semibold text-gray-600 transition-all duration-200 hover:border-slate-200 hover:text-[var(--brand-900)] ${currentView === 'bonuses' ? 'dashboard-nav-link-active text-[var(--brand-900)]' : ''}`}
             >
               <Gift className="h-4 w-4" />
               <span>Bonos</span>
             </button>
           </div>
         </nav>
+
+          <div className="dashboard-header-actions flex items-center gap-2 sm:gap-3">
+            <button
+              className="dashboard-logout dashboard-logout-header hidden items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition lg:inline-flex"
+              onClick={handleLogout}
+            >
+              <LogOut size={17} />
+              <span>Cerrar sesión</span>
+            </button>
+            <button
+              className="dashboard-mobile-toggle inline-flex rounded-lg border border-slate-200 bg-white p-2 text-[var(--brand-900)] shadow-sm lg:hidden"
+              onClick={() => setMenuOpen(!menuOpen)}
+              aria-label="Abrir menú"
+            >
+              {menuOpen ? <X size={22} /> : <Menu size={22} />}
+            </button>
+          </div>
+        </div>
       </header>
+      <div className="dashboard-header-spacer" aria-hidden="true" />
 
       {menuOpen && (
         <div
-          className="fixed inset-0 z-20 bg-slate-950/40 md:hidden"
+          className="fixed inset-0 z-20 bg-slate-950/40 lg:hidden"
           onClick={() => setMenuOpen(false)}
         />
       )}
 
-      <aside className={`fixed right-0 top-0 z-30 flex h-screen w-[82vw] max-w-[300px] flex-col gap-4 bg-white px-4 py-6 shadow-2xl transition-all duration-300 md:hidden ${menuOpen ? 'translate-x-0' : 'translate-x-full'}`}>
+      <aside className={`dashboard-mobile-menu fixed right-0 top-0 z-30 flex h-screen w-[82vw] max-w-[300px] flex-col gap-4 bg-white px-4 py-6 shadow-2xl transition-all duration-300 lg:hidden ${menuOpen ? 'translate-x-0' : 'translate-x-full'}`}>
         <div className="flex items-center justify-between rounded-3xl bg-[var(--brand-700)] px-4 py-4 text-white shadow-sm">
           <p className="text-base font-semibold">¡Hola, {user?.username || "Usuario"}!</p>
           <button onClick={() => setMenuOpen(false)} className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-[var(--brand-900)] transition hover:bg-slate-100"><X /></button>
         </div>
 
+        {currentView !== 'dashboard' && (
+          <button
+            className="dashboard-mobile-link flex items-center gap-2 rounded-xl px-3 py-3 text-left font-medium text-gray-700 transition hover:bg-slate-100"
+            onClick={() => {
+              navigate('/dashboard');
+              setMenuOpen(false);
+            }}
+          >
+            <Wallet className="mr-2 h-5 w-5" /> Inicio
+          </button>
+        )}
         <button 
-          className={`flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'dashboard' ? 'bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
-          onClick={() => {
-            navigate('/dashboard');
-            setMenuOpen(false);
-          }}
-        >
-          <Wallet className="mr-2 h-5 w-5" /> Inicio
-        </button>
-        <button 
-          className={`flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'tasks' ? 'bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
+          className={`dashboard-mobile-link flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'tasks' ? 'dashboard-mobile-link-active bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
           onClick={() => {
             navigate('/dashboard/tasks');
             setMenuOpen(false);
@@ -269,7 +315,7 @@ const Dashboard = () => {
           <Target className="mr-2 h-5 w-5" /> Tareas
         </button>
         <button 
-          className={`flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'referrals' ? 'bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
+          className={`dashboard-mobile-link flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'referrals' ? 'dashboard-mobile-link-active bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
           onClick={() => {
             navigate('/dashboard/referidos');
             setMenuOpen(false);
@@ -278,16 +324,16 @@ const Dashboard = () => {
           <Users className="mr-2 h-5 w-5" /> Referidos
         </button>
         <button 
-          className={`flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'bonuses' ? 'bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
+          className={`dashboard-mobile-link flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'bonuses' ? 'dashboard-mobile-link-active bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
           onClick={() => {
-            setCurrentView('bonuses');
+            navigate('/dashboard/bonuses');
             setMenuOpen(false);
           }}
         >
           <Gift className="mr-2 h-5 w-5" /> Bonos
         </button>
         <button 
-          className={`flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'profile' ? 'bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
+          className={`dashboard-mobile-link flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'profile' ? 'dashboard-mobile-link-active bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
           onClick={() => {
             navigate('/dashboard/profile');
             setMenuOpen(false);
@@ -301,7 +347,7 @@ const Dashboard = () => {
             handleDepositClick();
             setMenuOpen(false);
           }}
-          className="flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 font-medium"
+          className={`dashboard-mobile-link flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'plans' ? 'dashboard-mobile-link-active bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
         >
           <Crown className="mr-2 h-5 w-5" /> Planes
         </button>
@@ -310,7 +356,7 @@ const Dashboard = () => {
             navigate('/dashboard/bonuses');
             setMenuOpen(false);
           }}
-          className={`flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'bonuses' ? 'bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
+          className={`dashboard-mobile-link flex items-center gap-2 rounded-xl px-3 py-3 text-left text-gray-700 transition hover:bg-slate-100 ${currentView === 'bonuses' ? 'dashboard-mobile-link-active bg-sky-50 font-semibold text-[var(--brand-900)]' : 'font-medium'}`}
         >
           <Gift className="mr-2 h-5 w-5" /> Bonos
         </button>
@@ -318,11 +364,11 @@ const Dashboard = () => {
         <button className="rounded-xl bg-[var(--brand-900)] px-3 py-3 text-sm font-semibold text-white transition hover:bg-[#111c33]" onClick={handleLogout}>Cerrar Sesión</button>
       </aside>
 
-      <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-3 py-4 sm:px-4 md:px-6 lg:px-8 lg:py-8">
+      <main className="dashboard-content mx-auto flex w-full max-w-7xl flex-col gap-5 px-3 py-4 sm:px-4 md:px-6 lg:px-8 lg:py-8">
         {currentView === 'dashboard' && (
           <>
             <div className="grid w-full max-w-7xl grid-cols-1 gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-              <div className="w-full rounded-3xl bg-gradient-to-br from-[var(--brand-700)] to-[var(--brand-900)] p-4 shadow-xl sm:p-6">
+              <div className="dashboard-balance-card w-full rounded-3xl bg-gradient-to-br from-[var(--brand-700)] to-[var(--brand-900)] p-4 shadow-xl sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-sm text-slate-100/80 sm:text-base">Saldo Total BOOST</p>
@@ -357,7 +403,7 @@ const Dashboard = () => {
                 </div>
               </div>
 
-              <div className="w-full rounded-3xl bg-white p-4 shadow-sm sm:p-6 border border-slate-200">
+              <div className="dashboard-plan-card w-full rounded-3xl bg-white p-4 shadow-sm sm:p-6 border border-slate-200">
                 <h2 className="text-lg font-semibold text-[var(--brand-900)] sm:text-xl">Estado del Plan</h2>
                 <div className="mt-4 space-y-3 text-sm sm:text-base">
                   <div className="flex items-center justify-between gap-2">
@@ -456,6 +502,7 @@ const Dashboard = () => {
         {currentView === 'tasks' && <TasksList />}
         {currentView === 'referrals' && <Referidos />}
         {currentView === 'bonuses' && <Bonuses />}
+        {currentView === 'plans' && <Plans />}
         {currentView === 'profile' && <Profile />}
       </main>
     </div>

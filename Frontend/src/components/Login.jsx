@@ -29,7 +29,7 @@ const Login = () => {
 
     const validateForm = () => {
         const newErrors = {};
-        if (!formData.username) newErrors.username = 'El usuario es requerido';
+        if (!formData.username) newErrors.username = 'El correo o usuario es requerido';
         if (!formData.password) newErrors.password = 'La contraseña es requerida';
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
@@ -42,7 +42,7 @@ const Login = () => {
         setIsSubmitting(true);
         setErrors({});
         try {
-            const data = await login(formData);
+            await login(formData);
             if (location.state?.from) {
                 navigate(location.state.from);
             } else {
@@ -56,14 +56,14 @@ const Login = () => {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-gray-100 to-blue-100">
+        <div className="auth-page min-h-screen flex items-center justify-center p-4">
             <div className="w-full max-w-md">
                 <form 
                     onSubmit={handleSubmit} 
-                    className="bg-white p-8 rounded-2xl shadow-lg flex flex-col"
+                    className="auth-card auth-login-card p-8 rounded-2xl flex flex-col"
                 >
-                    <h1 className="text-center text-3xl font-bold text-blue-600 mb-1">BoostMe</h1>
-                    <h2 className="text-center text-gray-700 text-xl mb-6 font-semibold">Iniciar Sesión</h2>
+                    <h1 className="auth-brand text-center text-3xl font-bold mb-1">BoostMe</h1>
+                    <h2 className="auth-title text-center text-xl mb-6 font-semibold">Iniciar Sesión</h2>
 
                     {errors.general && (
                         <div className="bg-red-100 text-red-700 p-3 rounded mb-4 text-center text-sm">
@@ -71,9 +71,9 @@ const Login = () => {
                         </div>
                     )}
 
-                    {/* Username */}
+                    {/* Email or username */}
                     <div className="mb-4 flex flex-col">
-                        <label htmlFor="username" className="text-gray-600 text-sm mb-1">Usuario</label>
+                        <label htmlFor="username" className="auth-label text-sm mb-1">Correo electrónico o usuario</label>
                         <input
                             type="text"
                             id="username"
@@ -81,9 +81,9 @@ const Login = () => {
                             value={formData.username}
                             onChange={handleChange}
                             disabled={isSubmitting}
-                            placeholder="Ingresa tu usuario"
+                            placeholder="Ingresa tu correo o usuario"
                             autoComplete="username"
-                            className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100"
+                            className="auth-input px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100"
                         />
                         {errors.username && (
                             <span className="text-red-600 text-sm mt-1">{errors.username}</span>
@@ -92,7 +92,7 @@ const Login = () => {
 
                     {/* Password */}
                     <div className="mb-4 flex flex-col">
-                        <label htmlFor="password" className="text-gray-600 text-sm mb-1">Contraseña</label>
+                        <label htmlFor="password" className="auth-label text-sm mb-1">Contraseña</label>
                         <input
                             type="password"
                             id="password"
@@ -102,7 +102,7 @@ const Login = () => {
                             disabled={isSubmitting}
                             placeholder="Ingresa tu contraseña"
                             autoComplete="current-password"
-                            className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100"
+                            className="auth-input px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100"
                         />
                         {errors.password && (
                             <span className="text-red-600 text-sm mt-1">{errors.password}</span>
@@ -119,40 +119,48 @@ const Login = () => {
                             disabled={isSubmitting}
                             className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
                         />
-                        <label className="text-gray-600 text-sm">Recordarme</label>
+                        <label className="auth-label text-sm">Recordarme</label>
                     </div>
 
                     {/* Submit */}
                     <button
                         type="submit"
                         disabled={isSubmitting}
-                        className="w-full py-2 rounded-lg font-semibold text-white bg-gradient-to-r from-blue-600 to-blue-800 hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="auth-submit w-full py-2 rounded-lg font-semibold text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {isSubmitting ? 'Iniciando sesión...' : 'Iniciar sesión'}
                     </button>
 
                     {/* Links */}
                     <div className="mt-4 text-center space-y-2">
-                        <p className="text-gray-600 text-sm">
+                        <p className="auth-helper text-sm">
                             ¿No tienes cuenta?{' '}
                             <button
                                 type="button"
                                 onClick={() => navigate('/register')}
-                                className="text-blue-600 font-medium hover:underline"
+                                className="auth-link font-medium hover:underline"
                             >
                                 Regístrate
                             </button>
                         </p>
-                        <p className="text-gray-600 text-sm">
+                        <p className="auth-helper text-sm">
                             <button
                                 type="button"
                                 onClick={() => navigate('/forgot-password')}
-                                className="text-blue-600 font-medium hover:underline"
+                                className="auth-link font-medium hover:underline"
                             >
                                 ¿Olvidaste tu contraseña?
                             </button>
                         </p>
                     </div>
+
+                    <button
+                        type="button"
+                        onClick={() => navigate('/')}
+                        className="auth-home-button mt-5 w-full rounded-lg border px-4 py-2.5 text-sm font-semibold transition"
+                    >
+                        Volver al panel principal
+                    </button>
                 </form>
             </div>
         </div>
@@ -160,4 +168,3 @@ const Login = () => {
 };
 
 export default Login;
-

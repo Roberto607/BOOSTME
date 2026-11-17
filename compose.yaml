@@ -1,0 +1,82 @@
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-boostme_db}
+      POSTGRES_USER: ${POSTGRES_USER:-boostme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-2025}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./Bakend
+      dockerfile: Dockerfile.prod
+    restart: unless-stopped
+    environment:
+      DEBUG: "true"
+      SECRET_KEY: ${SECRET_KEY:-docker-local-only-change-me}
+      SECURE_HSTS_SECONDS: "0"
+      SECURE_COOKIES: "false"
+      COOKIE_SAMESITE: Lax
+      JWT_COOKIE_SAMESITE: Lax
+      RENDER: ""
+      RENDER_EXTERNAL_HOSTNAME: ""
+      DYNO: ""
+      DATABASE_URL: ""
+      POSTGRES_URL: ""
+      POSTGRESQL_URL: ""
+      DB_URL: ""
+      DATABASE_URL_NON_POOLING: ""
+      RENDER_DATABASE_URL: ""
+      INTERNAL_DATABASE_URL: ""
+      DATABASE_URL_INTERNAL: ""
+      INTERNAL_DB_URL: ""
+      POSTGRES_DB: ${POSTGRES_DB:-boostme_db}
+      POSTGRES_USER: ${POSTGRES_USER:-boostme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-2025}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      ALLOWED_HOSTS: localhost,127.0.0.1,backend
+      FRONTEND_URL: http://localhost:${FRONTEND_PORT:-8080}
+      BACKEND_URL: http://localhost:${FRONTEND_PORT:-8080}
+      DJANGO_SUPERUSER_USERNAME: ${DJANGO_SUPERUSER_USERNAME:-admin}
+      DJANGO_SUPERUSER_EMAIL: ${DJANGO_SUPERUSER_EMAIL:-admin@example.com}
+      DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:-Password123!}
+    env_file:
+      - path: ./.env
+        required: false
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=2).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_URL: http://localhost:${FRONTEND_PORT:-8080}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  media_data:

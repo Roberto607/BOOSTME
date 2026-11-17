@@ -1,7 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Instagram, Send, Twitter, Youtube, Menu, X } from 'lucide-react';
-import brandLogo from '../../static/Logo Boostme.png';
+import {
+  Instagram,
+  Send,
+  Twitter,
+  Youtube,
+  Menu,
+  X,
+  Rocket,
+  ShieldCheck,
+  BarChart3,
+  Coins,
+  Gift,
+  ClipboardCheck,
+  Headphones,
+  Gem,
+  Zap,
+  ChevronRight
+} from 'lucide-react';
+import brandLogo from '../../static/815d5f7c-080a-42a9-8b47-e4b4bb175e24.png';
 import { useAuth } from '../contexts/AuthContext';
 
 const features = [
@@ -117,12 +134,34 @@ const Home = () => {
   useAuth();
   const [showVerificationMessage, setShowVerificationMessage] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [navVisible, setNavVisible] = useState(true);
 
   useEffect(() => {
     if (location.state?.showVerificationMessage) {
       setShowVerificationMessage(true);
     }
   }, [location.state]);
+
+  useEffect(() => {
+    let previousScrollY = window.scrollY;
+
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+
+      if (menuOpen || currentScrollY <= 24) {
+        setNavVisible(true);
+      } else if (currentScrollY > previousScrollY + 4) {
+        setNavVisible(false);
+      } else if (currentScrollY < previousScrollY - 4) {
+        setNavVisible(true);
+      }
+
+      previousScrollY = currentScrollY;
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [menuOpen]);
 
   const handleOpenPlans = () => {
     navigate('/deposit');
@@ -133,38 +172,41 @@ const Home = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#f8fbff_0%,#eef8ff_100%)] text-slate-900">
-      <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+    <div className="home-page min-h-screen bg-[linear-gradient(180deg,#f8fbff_0%,#eef8ff_100%)] text-slate-900">
+      <header className={`home-header sticky top-0 z-50 ${navVisible || menuOpen ? '' : 'home-header-hidden'}`}>
+        <div className="home-header-inner mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6 lg:px-8">
+          <div className="home-brand flex items-center gap-3">
             <img src={brandLogo} alt="BoostMe logo" className="h-8 w-auto object-contain sm:h-9 md:h-10" />
-            <span className="text-lg font-semibold tracking-tight text-slate-900 md:text-xl">BoostMe</span>
+            <span className="home-brand-name text-lg font-bold tracking-tight md:text-xl">
+              Boost<span>Me</span>
+            </span>
           </div>
 
-          <nav className="hidden items-center gap-2 text-sm font-medium text-slate-600 md:flex">
-            <button onClick={() => navigate('/how-it-works')} className="rounded-none border-b border-transparent px-2 py-2 transition hover:border-sky-500 hover:text-slate-950">Cómo funciona</button>
-            <button onClick={handleOpenPlans} className="rounded-none border-b border-transparent px-2 py-2 transition hover:border-sky-500 hover:text-slate-950">Planes</button>
-            <button onClick={handleOpenBonuses} className="rounded-none border-b border-transparent px-2 py-2 transition hover:border-sky-500 hover:text-slate-950">Bonos</button>
+          <nav className="home-nav hidden items-center gap-1 text-sm font-semibold md:flex" aria-label="Navegación principal">
+            <button onClick={() => navigate('/how-it-works')} aria-current={location.pathname === '/how-it-works' ? 'page' : undefined} className={`home-nav-link ${location.pathname === '/how-it-works' ? 'home-nav-link-active' : ''}`}>Cómo funciona</button>
+            <button onClick={handleOpenPlans} aria-current={location.pathname === '/deposit' ? 'page' : undefined} className={`home-nav-link ${location.pathname === '/deposit' ? 'home-nav-link-active' : ''}`}>Planes</button>
+            <button onClick={handleOpenBonuses} aria-current={location.pathname === '/bonuses' ? 'page' : undefined} className={`home-nav-link ${location.pathname === '/bonuses' ? 'home-nav-link-active' : ''}`}>Bonos</button>
           </nav>
 
           <button
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-900 transition hover:bg-slate-100 md:hidden"
+            className="home-menu-toggle inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-900 transition hover:bg-slate-100 md:hidden"
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label="Abrir menú"
+            aria-expanded={menuOpen}
           >
             {menuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
 
-          <div className="hidden items-center gap-2 md:flex">
+          <div className="home-header-actions hidden items-center gap-2 md:flex">
             <button
               onClick={() => navigate('/login')}
-              className="rounded-full border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-sky-400 hover:text-sky-700 sm:px-4"
+              className="home-login-button rounded-full border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-sky-400 hover:text-sky-700 sm:px-4"
             >
               Iniciar Sesión
             </button>
             <button
               onClick={() => navigate('/register')}
-              className="rounded-full bg-gradient-to-r from-[#0f2a44] to-[#38bdf8] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 sm:px-4"
+              className="home-register-button rounded-full bg-gradient-to-r from-[#0f2a44] to-[#38bdf8] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 sm:px-4"
             >
               Registrarse
             </button>
@@ -178,7 +220,7 @@ const Home = () => {
             className="fixed inset-0 z-40 bg-slate-950/40"
             onClick={() => setMenuOpen(false)}
           />
-          <div className="fixed right-0 top-0 z-50 flex h-full w-72 flex-col overflow-hidden rounded-l-3xl border-l border-sky-500/20 bg-white shadow-2xl">
+          <div className="home-mobile-menu fixed right-0 top-0 z-50 flex h-full w-72 flex-col overflow-hidden rounded-l-3xl border-l border-sky-500/20 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-sky-500/20 bg-sky-600 px-4 py-4">
               <span className="text-base font-semibold text-white">Navegación</span>
               <button
@@ -195,7 +237,7 @@ const Home = () => {
                   navigate('/how-it-works');
                   setMenuOpen(false);
                 }}
-                className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-200 hover:bg-sky-50"
+                className="home-mobile-link rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-200 hover:bg-sky-50"
               >
                 Cómo funciona
               </button>
@@ -204,7 +246,7 @@ const Home = () => {
                   handleOpenPlans();
                   setMenuOpen(false);
                 }}
-                className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-200 hover:bg-sky-50"
+                className="home-mobile-link rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-200 hover:bg-sky-50"
               >
                 Planes
               </button>
@@ -213,7 +255,7 @@ const Home = () => {
                   handleOpenBonuses();
                   setMenuOpen(false);
                 }}
-                className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-200 hover:bg-sky-50"
+                className="home-mobile-link rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-200 hover:bg-sky-50"
               >
                 Bonos
               </button>
@@ -222,7 +264,7 @@ const Home = () => {
                   navigate('/login');
                   setMenuOpen(false);
                 }}
-                className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-500 hover:bg-sky-600 hover:text-white"
+                className="home-mobile-link rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-900 transition hover:border-sky-500 hover:bg-sky-600 hover:text-white"
               >
                 Iniciar Sesión
               </button>
@@ -231,7 +273,7 @@ const Home = () => {
                   navigate('/register');
                   setMenuOpen(false);
                 }}
-                className="rounded-2xl border border-slate-200 bg-gradient-to-r from-[#0f2a44] to-[#38bdf8] px-4 py-3 text-left text-sm font-semibold text-white transition hover:from-[#111c33] hover:to-[#0b5f8a]"
+                className="home-mobile-register rounded-2xl border border-slate-200 bg-gradient-to-r from-[#0f2a44] to-[#38bdf8] px-4 py-3 text-left text-sm font-semibold text-white transition hover:from-[#111c33] hover:to-[#0b5f8a]"
               >
                 Registrarse
               </button>
@@ -247,61 +289,106 @@ const Home = () => {
       )}
 
       <main className="flex flex-col">
-        <section className="bg-[linear-gradient(135deg,#0f2a44_0%,#155f7a_45%,#38bdf8_100%)] px-4 py-12 text-white sm:px-6 md:py-16 lg:px-8">
-          <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 lg:py-16">
-            <div className="flex flex-col justify-center">
-              <span className="mb-4 inline-flex w-fit rounded-full border border-white/15 bg-white/10 px-3 py-1 text-sm font-semibold text-slate-200 sm:px-4">
-                Turn your screen time into real rewards
+        <section className="home-hero relative overflow-hidden px-4 py-12 text-white sm:px-6 md:py-16 lg:px-8">
+          <div className="home-hero-glow home-hero-glow-one" />
+          <div className="home-hero-glow home-hero-glow-two" />
+          <div className="home-hero-inner relative mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1.08fr_0.92fr] lg:gap-12">
+            <div className="home-hero-copy flex flex-col justify-center">
+              <span className="home-hero-eyebrow mb-5 inline-flex w-fit items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold">
+                <Zap size={17} className="text-amber-400" />
+                Convierte tu tiempo en recompensas reales
               </span>
-              <h1 className="text-3xl font-bold leading-tight text-white sm:text-4xl md:text-5xl lg:text-6xl">
-                Convierte tu tiempo libre en recompensas reales.
+              <h1 className="max-w-3xl text-4xl font-extrabold leading-[1.06] tracking-tight text-white sm:text-5xl md:text-6xl xl:text-7xl">
+                Convierte tu tiempo libre en <span className="home-hero-highlight">recompensas</span> reales.
               </h1>
-              <p className="mt-4 max-w-2xl text-base leading-7 text-slate-300 sm:mt-5 sm:text-lg sm:leading-8">
+              <p className="mt-5 max-w-2xl text-base leading-7 text-blue-100/85 sm:text-lg sm:leading-8">
                 Completa tareas simples, desbloquea bonos claros y gestiona tus recompensas desde una experiencia limpia y transparente.
               </p>
-              <div className="mt-6 flex flex-wrap items-center gap-3 sm:mt-8">
+              <div className="mt-7 flex flex-wrap items-center gap-3 sm:mt-8">
                 <button
                   onClick={() => navigate('/register')}
-                  className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-slate-100"
+                  className="home-hero-primary inline-flex items-center gap-2 rounded-full px-6 py-3.5 text-sm font-bold text-white transition"
                 >
-                  Crear cuenta gratis
+                  <Rocket size={18} /> Crear cuenta gratis
                 </button>
                 <button
                   onClick={() => navigate('/login')}
-                  className="rounded-full border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/20"
+                  className="home-hero-secondary inline-flex items-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold text-white transition"
                 >
-                  Iniciar sesión
+                  Iniciar sesión <ChevronRight size={17} />
                 </button>
               </div>
-              <div className="mt-6 flex flex-wrap gap-3 sm:mt-8">
-                {stats.map((stat) => (
-                  <div key={stat.label} className="min-w-[140px] rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur">
-                    <strong className="block text-lg font-semibold text-white">{stat.value}</strong>
-                    <span className="mt-1 block text-sm text-slate-300">{stat.label}</span>
-                  </div>
-                ))}
-              </div>
             </div>
-            <div className="flex items-center justify-center">
-              <div className="w-full max-w-xl rounded-[1.5rem] border border-white/10 bg-gradient-to-br from-[#0f2a44] to-[#38bdf8] p-5 shadow-2xl sm:p-8 sm:rounded-[2rem]">
-                <p className="text-sm font-medium text-slate-200">Tu panel en un solo lugar</p>
-                <div className="mt-4 rounded-[1.25rem] bg-slate-950/60 p-4 sm:mt-5 sm:p-5 sm:rounded-[1.5rem]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-white">Dashboard</span>
-                    <span className="rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300">Activo</span>
+
+            <div className="home-hero-visual relative flex items-center justify-center py-3 sm:py-6">
+              <div className="home-rocket-orbit" aria-hidden="true">
+                <Rocket className="home-rocket-icon" strokeWidth={1.5} />
+                <span className="home-orbit-coin home-orbit-coin-one"><Coins size={27} /></span>
+                <span className="home-orbit-coin home-orbit-coin-two"><Zap size={23} /></span>
+                <span className="home-orbit-gift"><Gift size={34} /></span>
+              </div>
+              <div className="home-preview-card relative z-10 w-full max-w-xl rounded-[2rem] p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-3 px-1 pb-4">
+                  <div className="flex items-center gap-3">
+                    <span className="home-preview-shield"><ShieldCheck size={23} /></span>
+                    <p className="font-bold text-white">Tu panel en un solo lugar</p>
                   </div>
-                  <div className="mt-4 space-y-3 text-sm text-slate-300">
-                    <div className="rounded-2xl bg-white/10 px-4 py-3">Tareas verificadas y recompensas visibles</div>
-                    <div className="rounded-2xl bg-white/10 px-4 py-3">Bonos y progresos en tiempo real</div>
-                    <div className="rounded-2xl bg-white/10 px-4 py-3">Retiros y movimientos claros</div>
+                  <BarChart3 className="text-sky-400" size={25} />
+                </div>
+                <div className="home-preview-panel rounded-[1.5rem] p-4 sm:p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-base font-bold text-white">Panel de control</span>
+                    <span className="home-active-badge"><span /> Activo</span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+                    {stats.map((stat, index) => {
+                      const StatIcon = [Coins, ClipboardCheck, Gift][index];
+                      return (
+                        <div key={stat.label} className="home-preview-stat rounded-2xl px-2 py-3 text-center sm:px-3">
+                          <StatIcon className="mx-auto mb-2 text-sky-400" size={22} />
+                          <strong className="block text-lg font-extrabold text-white sm:text-xl">{stat.value}</strong>
+                          <span className="mt-1 block text-[0.68rem] leading-tight text-blue-100/75 sm:text-xs">{stat.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    {[
+                      { icon: ClipboardCheck, text: 'Tareas verificadas y recompensas visibles' },
+                      { icon: Gift, text: 'Bonos y progresos en tiempo real' },
+                      { icon: BarChart3, text: 'Retiros y movimientos claros' }
+                    ].map((item) => (
+                      <div key={item.text} className="home-preview-row flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-blue-50">
+                        {React.createElement(item.icon, { className: 'shrink-0 text-sky-400', size: 19 })}
+                        <span className="flex-1">{item.text}</span>
+                        <ChevronRight className="text-blue-300/70" size={17} />
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
             </div>
           </div>
+
+          <div className="home-benefits-bar relative mx-auto mt-10 grid max-w-7xl grid-cols-2 gap-3 rounded-3xl p-4 sm:mt-12 sm:p-5 lg:grid-cols-4 lg:gap-0">
+            {[
+              { icon: ShieldCheck, title: 'Seguro y confiable', text: 'Tu información siempre protegida' },
+              { icon: Zap, title: 'Pagos rápidos', text: 'Recibe tus recompensas sin esperas' },
+              { icon: Headphones, title: 'Soporte 24/7', text: 'Estamos aquí para ayudarte' },
+              { icon: Gem, title: 'Experiencia única', text: 'Una plataforma pensada para ti' }
+            ].map((benefit) => (
+              <div key={benefit.title} className="home-benefit flex items-center gap-3 px-2 py-2 sm:gap-4 sm:px-4 lg:px-5">
+                {React.createElement(benefit.icon, { className: 'shrink-0 text-sky-400', size: 31, strokeWidth: 1.8 })}
+                <div>
+                  <p className="text-sm font-bold text-white sm:text-base">{benefit.title}</p>
+                  <p className="mt-0.5 text-xs leading-5 text-blue-100/70 sm:text-sm">{benefit.text}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </section>
 
-        <section className="bg-white px-4 py-12 sm:px-6 md:py-14 lg:px-8">
+        <section className="home-section home-earn-section px-4 py-12 sm:px-6 md:py-14 lg:px-8">
           <div className="mx-auto max-w-6xl">
             <div className="mx-auto max-w-3xl text-center">
               <span className="mb-3 inline-flex rounded-full bg-gradient-to-r from-[#0f2a44] via-[#38bdf8] to-[#f59e0b] px-3 py-1 text-sm font-semibold text-white">
@@ -324,7 +411,7 @@ const Home = () => {
           </div>
         </section>
 
-        <section className="bg-white px-4 py-12 sm:px-6 md:py-14 lg:px-8">
+        <section className="home-section home-process-section px-4 py-12 sm:px-6 md:py-14 lg:px-8">
           <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[0.9fr_1.1fr]">
             <div>
               <span className="mb-3 inline-flex rounded-full bg-gradient-to-r from-[#0f2a44] via-[#38bdf8] to-[#f59e0b] px-3 py-1 text-sm font-semibold text-white">
@@ -349,7 +436,7 @@ const Home = () => {
           </div>
         </section>
 
-        <section className="bg-white px-4 py-12 sm:px-6 md:py-14 lg:px-8">
+        <section className="home-section home-features-section px-4 py-12 sm:px-6 md:py-14 lg:px-8">
           <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[0.95fr_1.05fr]">
             <div>
               <span className="mb-3 inline-flex rounded-full bg-gradient-to-r from-[#0f2a44] via-[#38bdf8] to-[#f59e0b] px-3 py-1 text-sm font-semibold text-white">
@@ -374,7 +461,7 @@ const Home = () => {
           </div>
         </section>
 
-        <section className="bg-gradient-to-r from-[#0f2a44] to-[#38bdf8] px-4 py-12 text-center text-white sm:px-6 md:py-16 lg:px-8">
+        <section className="home-cta-section px-4 py-12 text-center text-white sm:px-6 md:py-16 lg:px-8">
           <h2 className="text-2xl font-bold sm:text-3xl md:text-4xl">Empieza hoy y convierte tus minutos en oportunidades.</h2>
           <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-200 sm:text-lg sm:leading-8">Tu tiempo tiene valor. Haz que cada minuto cuente con BoostMe.</p>
           <button
@@ -385,7 +472,7 @@ const Home = () => {
           </button>
         </section>
       </main>
-      <footer className="bg-[#0f2a44] px-4 py-10 text-slate-300 sm:px-6 md:py-12 lg:px-8">
+      <footer className="home-footer px-4 py-10 text-slate-300 sm:px-6 md:py-12 lg:px-8">
         <div className="mx-auto grid max-w-6xl gap-8 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-4">
             <div className="flex items-center gap-3">
@@ -449,4 +536,3 @@ const Home = () => {
 };
 
 export default Home;
-

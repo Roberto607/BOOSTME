@@ -1,6 +1,14 @@
 venv/
+env/
+.venv/
 __pycache__/
 *.pyc
 .git
 .gitignore
 README.md
+.env
+.env.*
+*.sqlite3
+*.log
+staticfiles/
+media/

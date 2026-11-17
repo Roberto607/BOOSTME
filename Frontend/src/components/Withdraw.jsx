@@ -99,16 +99,16 @@ const Withdraw = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 text-slate-900">
+    <div className="withdraw-page min-h-screen py-8 text-slate-900">
       <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
-        <div className="mb-6 rounded-[2rem] bg-white px-6 py-5 shadow-sm ring-1 ring-slate-200 sm:px-10">
+        <div className="withdraw-heading mb-6 rounded-[2rem] px-6 py-5 sm:px-10">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold md:text-3xl">Retiro de BOOST</h1>
               <p className="mt-2 text-sm text-slate-500">100 BOOST = 1 USDT</p>
             </div>
             <button
-              className="rounded-full bg-slate-100 p-3 text-slate-700 transition hover:bg-slate-200"
+            className="withdraw-close rounded-full p-3 transition"
               onClick={() => navigate('/dashboard')}
               aria-label="Volver al dashboard"
             >
@@ -117,34 +117,34 @@ const Withdraw = () => {
           </div>
         </div>
 
-        <div className="rounded-[2rem] bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <div className="withdraw-card rounded-[2rem] p-6">
           <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-5">
             <div>
               <p className="text-sm text-slate-500">Saldo en Wallet</p>
               <p className="mt-2 text-3xl font-bold text-slate-950">{walletBalance.toFixed(2)} USDT</p>
             </div>
-            <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-slate-100 text-slate-900">
+            <div className="withdraw-wallet-icon flex h-14 w-14 items-center justify-center rounded-3xl">
               <Wallet className="h-8 w-8" />
             </div>
           </div>
 
           <div className="grid gap-4 py-6 sm:grid-cols-3">
-            <div className="rounded-3xl bg-slate-50 p-4">
+            <div className="withdraw-stat rounded-3xl p-4">
               <p className="text-sm text-slate-500">BOOST Ganados</p>
               <p className="mt-2 text-xl font-semibold text-slate-950">{availableBoost}</p>
             </div>
-            <div className="rounded-3xl bg-slate-50 p-4">
+            <div className="withdraw-stat rounded-3xl p-4">
               <p className="text-sm text-slate-500">Retirado esta semana</p>
               <p className="mt-2 text-xl font-semibold text-slate-950">{currentWeekWithdrawn} / {weeklyLimit} BOOST</p>
             </div>
-            <div className="rounded-3xl bg-slate-50 p-4">
+            <div className="withdraw-stat rounded-3xl p-4">
               <p className="text-sm text-slate-500">Límite restante</p>
               <p className="mt-2 text-xl font-semibold text-slate-950">{remainingToLimit} BOOST</p>
             </div>
           </div>
 
           {!canWithdraw && (
-            <div className="rounded-3xl bg-rose-50 p-4 text-rose-700 ring-1 ring-rose-200">
+            <div className="withdraw-warning rounded-3xl p-4">
               <p className="text-sm">
                 No puedes retirar ahora. Asegúrate de tener BOOST ganados por tareas y no haber alcanzado el límite semanal.
               </p>
@@ -157,7 +157,7 @@ const Withdraw = () => {
               <select
                 value={network}
                 onChange={(e) => setNetwork(e.target.value)}
-                className="mt-2 w-full rounded-3xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 outline-none mb-2"
+                className="withdraw-input mt-2 mb-2 w-full rounded-3xl border px-4 py-2 text-sm outline-none"
               >
                 <option value="polygon">Polygon (USDT)</option>
                 <option value="bsc">BSC (USDT BEP-20)</option>
@@ -173,7 +173,7 @@ const Withdraw = () => {
                 }}
                 placeholder={network === 'tron' ? 'T...' : network === 'omni' ? '1... or bc1...' : '0x...'}
                 disabled={isProcessing}
-                className="mt-2 w-full rounded-3xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
+                className="withdraw-input mt-2 w-full rounded-3xl border px-4 py-3 text-sm outline-none transition"
               />
               {walletAddress && !isValidWallet && (
                 <p className="mt-1 text-xs text-rose-600">Dirección inválida para la red seleccionada.</p>
@@ -204,7 +204,7 @@ const Withdraw = () => {
                 }}
                 placeholder="Ej. 100"
                 disabled={isProcessing}
-                className="mt-2 w-full rounded-3xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
+                className="withdraw-input mt-2 w-full rounded-3xl border px-4 py-3 text-sm outline-none transition"
               />
             </label>
 
@@ -213,13 +213,13 @@ const Withdraw = () => {
               <p>Máximo retirable ahora: {maxWithdrawAllowed} BOOST</p>
             </div>
 
-            {error && (<p className="rounded-3xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">{error}</p>)}
+            {error && (<p className="withdraw-warning rounded-3xl px-4 py-3 text-sm">{error}</p>)}
             {success && (<p className="rounded-3xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700 ring-1 ring-emerald-200">{success}</p>)}
 
             <button
               type="submit"
               disabled={!canWithdraw || isProcessing || !boostAmount || !walletAddress || Number(boostAmount) <= 0 || Number(boostAmount) > maxWithdrawAllowed || !isValidWallet}
-              className="w-full rounded-full bg-slate-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="withdraw-submit w-full rounded-full px-6 py-3 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isProcessing ? 'Procesando...' : 'Confirmar retiro'}
             </button>

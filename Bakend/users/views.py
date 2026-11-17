@@ -46,7 +46,12 @@ except Exception:
 
 from .tokens import password_reset_token
 from .models import User, Transaction, UserPlan
-from .serializers import UserSerializer, RegisterSerializer, ActivatePlanSerializer, WithdrawSerializer
+from .serializers import (
+    UserSerializer,
+    RegisterSerializer,
+    ActivatePlanSerializer,
+    WithdrawSerializer,
+)
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -391,132 +396,32 @@ class RegisterView(APIView):
                     "code": "invalid_content_type"
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            # Datos básicos
-            email = request.data.get('email', '').strip().lower()
-            username = request.data.get('username', '').strip()
-            password = request.data.get('password', '')
-            wallet_address_raw = (request.data.get('wallet_address') or '').strip()
-            wallet_network = (request.data.get('wallet_network') or '').strip().lower()
-
-            # Validaciones básicas
-            if not all([email, username, password, wallet_address_raw, wallet_network]):
+            serializer = RegisterSerializer(data=request.data)
+            if not serializer.is_valid():
+                errors = serializer.errors
+                first_field = next(iter(errors))
+                error = str(errors[first_field][0])
+                error_codes = {
+                    'email': 'email_exists' if 'Ya existe' in error else 'invalid_email',
+                    'password': 'password_too_short' if 'al menos 8 caracteres' in error else 'invalid_registration',
+                    'password2': 'password_mismatch',
+                }
                 return Response({
-                    "error": "Todos los campos son requeridos",
-                    "code": "missing_fields"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Validar formato de email
-            if not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', email):
-                return Response({
-                    "error": "Formato de email inválido",
-                    "code": "invalid_email"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Validar username
-            if not re.match(r'^[a-zA-Z0-9_]{3,20}$', username):
-                return Response({
-                    "error": "El nombre de usuario debe tener entre 3 y 20 caracteres y solo puede contener letras, números y guiones bajos",
-                    "code": "invalid_username"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Validar contraseña
-            if len(password) < 8:
-                return Response({
-                    "error": "La contraseña debe tener al menos 8 caracteres",
-                    "code": "password_too_short"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            if not re.search(r'[A-Z]', password):
-                return Response({
-                    "error": "La contraseña debe contener al menos una letra mayúscula",
-                    "code": "password_missing_uppercase"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            if not re.search(r'[a-z]', password):
-                return Response({
-                    "error": "La contraseña debe contener al menos una letra minúscula",
-                    "code": "password_missing_lowercase"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            if not re.search(r'[0-9]', password):
-                return Response({
-                    "error": "La contraseña debe contener al menos un número",
-                    "code": "password_missing_number"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Verificar si el email ya existe
-            if User.objects.filter(email=email).exists():
-                return Response({
-                    "error": "Ya existe una cuenta con este email",
-                    "code": "email_exists"
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Verificar si el username ya existe
-            if User.objects.filter(username=username).exists():
-                return Response({
-                    "error": "El nombre de usuario ya está en uso",
-                    "code": "username_exists"
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-            # Validar wallet y exigirla para el registro
-            if not wallet_address_raw:
-                return Response({
-                    "error": "La dirección de wallet es requerida",
-                    "code": "missing_wallet_address"
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-            if wallet_network not in SUPPORTED_WALLET_NETWORKS:
-                return Response({
-                    "error": "Red de wallet no soportada",
-                    "code": "invalid_wallet_network"
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-            try:
-                wallet_address = _normalize_wallet_address(wallet_address_raw, wallet_network)
-            except ValueError as exc:
-                return Response({
-                    "error": str(exc),
-                    "code": "invalid_wallet_address"
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-            if User.objects.filter(wallet_address=wallet_address).exists():
-                return Response({
-                    "error": "Esta dirección de wallet ya está en uso",
-                    "code": "wallet_address_exists"
+                    "error": error,
+                    "code": error_codes.get(first_field, "invalid_registration"),
+                    "details": errors,
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Crear usuario
             user = None
             with transaction.atomic():
                 try:
-                    # Usar create_user para asegurar que se utilicen todos los métodos necesarios
-                    user = User.objects.create_user(
-                        username=username,
-                        email=email,
-                        password=password,
-                        is_active=False,
-                        is_email_verified=False,
-                        has_financial_activation=False,
-                        wallet_address=wallet_address,
-                        wallet_network=wallet_network
-                    )
+                    user = serializer.save()
 
                     # Generar tokens JWT
                     refresh = RefreshToken.for_user(user)
                     access_token = str(refresh.access_token)
                     refresh_token = str(refresh)
-
-                    # Para direcciones EVM (0x...) generamos un nonce y pedimos firma.
-                    # Para otras direcciones (TRON, BTC/Omni) registramos la dirección
-                    # pero no exigimos la verificación por firma en este paso.
-                    if wallet_network in SUPPORTED_WALLET_NETWORKS:
-                        user.wallet_nonce = _generate_wallet_nonce()
-                        user.wallet_nonce_created_at = timezone.now()
-                        user.save(update_fields=['wallet_nonce', 'wallet_nonce_created_at'])
-
-                    # Nota: el flujo de verificación por email está temporalmente deshabilitado
-                    # because email sending currently falla en producción sin un dominio propio.
-                    # El registro ahora se completa con wallet (y posible verificación por firma para EVM).
 
                     # Serializar el usuario completo
                     try:
@@ -539,20 +444,7 @@ class RegisterView(APIView):
                         "refresh": str(refresh),
                     }
 
-                    if wallet_network in SUPPORTED_WALLET_NETWORKS:
-                        response_data.update({
-                            "message": "Registro exitoso. Firma el nonce para verificar tu wallet.",
-                            "next_step": "verify_wallet",
-                            "wallet_verification_nonce": user.wallet_nonce,
-                            "wallet_address": wallet_address,
-                            "wallet_network": wallet_network,
-                        })
-                    else:
-                        response_data.update({
-                            "message": "Registro exitoso. Dirección guardada sin verificación en-chain.",
-                            "wallet_address": wallet_address,
-                            "wallet_network": wallet_network,
-                        })
+                    response_data["message"] = "Registro exitoso. Tu cuenta está lista para iniciar sesión."
 
                     # Crear respuesta y configurar cookies
                     resp = Response(response_data, status=status.HTTP_201_CREATED)
@@ -615,7 +507,7 @@ class LoginView(APIView):
 
     def post(self, request):
         try:
-            username = (request.data.get('username') or '').strip()
+            username = (request.data.get('username') or request.data.get('email') or '').strip()
             password = request.data.get('password') or ''
 
             if not username or not password:
@@ -624,7 +516,16 @@ class LoginView(APIView):
                     'code': 'missing_credentials'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            user = authenticate(username=username, password=password)
+            user = None
+            if '@' in username:
+                try:
+                    account = User.objects.get(email__iexact=username)
+                except User.DoesNotExist:
+                    account = None
+                if account:
+                    user = authenticate(username=account.username, password=password)
+            else:
+                user = authenticate(username=username, password=password)
             if not user:
                 return Response({
                     'error': 'Credenciales inválidas',
@@ -792,7 +693,7 @@ class VerifyWalletSignatureView(APIView):
 
 
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def post(self, request):
         try:
@@ -800,7 +701,10 @@ class LogoutView(APIView):
             if refresh_token:
                 token = RefreshToken(refresh_token)
                 token.blacklist()
-            return Response({"message": "Sesión cerrada exitosamente"}, status=status.HTTP_200_OK)
+            response = Response({"message": "Sesión cerrada exitosamente"}, status=status.HTTP_200_OK)
+            response.delete_cookie('access', path='/')
+            response.delete_cookie('refresh', path='/')
+            return response
         except Exception as e:
             return Response({"error": "Error al cerrar sesión"}, status=status.HTTP_400_BAD_REQUEST)
 
