@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'status=$?; echo "Error: comando de inicio fallido en la línea ${LINENO} (código ${status})"; exit "$status"' ERR
 
 cd "$(dirname "$0")"
 
