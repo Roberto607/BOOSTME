@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-cd /opt/render/project/src/Bakend
+cd "$(dirname "$0")"
 
-# Asegurarse de que la variable de entorno PORT esté configurada
-export PORT=${PORT:-8000}
+export PORT="${PORT:-8000}"
+: "${DJANGO_SUPERUSER_PASSWORD:?DJANGO_SUPERUSER_PASSWORD must be set}"
 
 echo "Iniciando aplicación en el puerto $PORT"
 
-# Intentar ejecutar migraciones pero continuar incluso si fallan
 echo "Ejecutando migraciones..."
-python manage.py migrate --noinput || echo "Advertencia: Las migraciones fallaron, continuando..."
+python manage.py migrate --noinput
 
-# Recolectar archivos estáticos
 echo "Recolectando archivos estáticos..."
-python manage.py collectstatic --noinput || echo "Advertencia: La recolección de archivos estáticos falló, continuando..."
+python manage.py collectstatic --noinput
 
-# Crear superusuario solo si no existe
 echo "Verificando superusuario..."
-python manage.py shell -c "from django.contrib.auth import get_user_model; User=get_user_model(); User.objects.filter(username='admin').exists() or User.objects.create_superuser('admin', 'admin@example.com', 'Password123')" || echo "Advertencia: No se pudo crear el superusuario, continuando..."
+python scripts/create_superuser_no_signals.py
 
 echo "Iniciando servidor Gunicorn..."
-exec gunicorn Bakend.wsgi:application --bind 0.0.0.0:$PORT --workers 3 --timeout 120
+exec gunicorn Bakend.wsgi:application --bind "0.0.0.0:$PORT" --workers "${WEB_CONCURRENCY:-2}" --timeout 120
