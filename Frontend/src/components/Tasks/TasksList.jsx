@@ -22,7 +22,7 @@ import {
   ClipboardCheck
 } from 'lucide-react';
 import { tasksService } from '../../services/tasksService';
-import AdsterraBanner from './AdsterraBanner';
+import MonetagPopunderTask from './MonetagPopunderTask';
 
 const taskTypeLabelMap = {
   profile: 'Completar perfil',
@@ -835,7 +835,7 @@ const TasksList = () => {
                 );
               });
             })()}
-            <AdsterraBanner />
+            <MonetagPopunderTask />
           </div>
 
           {activeVideoTask && (
