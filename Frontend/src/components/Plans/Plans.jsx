@@ -127,6 +127,80 @@ const Plans = () => {
     }
   };
 
+  const activatePlan = async (plan) => {
+    const response = await fetch(`${API_BASE_URL}/activate-plan/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: 'include',
+      body: JSON.stringify({
+        plan: plan.name,
+        email: user.email,
+        amount: plan.price,
+      }),
+    });
+
+    const responseText = await response.text();
+    let data = null;
+    if (responseText) {
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        throw new Error("El servidor devolvió una respuesta inválida al activar el plan.");
+      }
+    }
+
+    if (!response.ok) {
+      throw new Error(data?.error || "No se pudo activar el plan.");
+    }
+    if (!data?.user) {
+      throw new Error("El servidor no confirmó la activación del plan.");
+    }
+
+    setUser({
+      ...user,
+      ...data.user,
+      has_financial_activation: true,
+      plan_name: plan.name,
+    });
+    setIsAuthenticated(true);
+  };
+
+  const handlePlanSelection = async (plan) => {
+    if (isLoading) return;
+
+    if (!isAuthenticated || !user) {
+      navigate('/login', { state: { from: '/deposit' } });
+      return;
+    }
+
+    const normalizedPlan = {
+      ...plan,
+      name: plan.name,
+      price: Number(plan.price || 0),
+      isFree: Boolean(plan.is_free),
+      recommended: Boolean(plan.recommended),
+      features: getPlanFeatures(plan.features),
+    };
+
+    setError("");
+    setMessage("");
+
+    if (!normalizedPlan.isFree) {
+      setSelectedPlan(normalizedPlan);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      await activatePlan(normalizedPlan);
+      navigate('/dashboard/tasks');
+    } catch (activationError) {
+      setError(activationError.message || "No se pudo activar el plan gratuito.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   /* ========================
      ACTIVAR PLAN
   ======================== */
@@ -153,51 +227,14 @@ const Plans = () => {
       if (!success) return setIsLoading(false);
     }
 
-    const headers = { "Content-Type": "application/json" };
-
-    const res = await fetch(`${API_BASE_URL}/activate-plan/`, {
-      method: "POST",
-      headers,
-      credentials: 'include',
-      body: JSON.stringify({
-        plan: selectedPlan.name,
-        email: user.email,
-        amount: selectedPlan.price,
-      }),
-    });
-
-    const parseJsonSafe = async (r) => {
-      const t = await r.text();
-      if (!t) return null;
-      try {
-        return JSON.parse(t);
-      } catch {
-        console.error('Invalid JSON response:', t);
-        return null;
-      }
-    };
-
-    const data = await parseJsonSafe(res);
-
-    if (res.ok) {
-      const updatedUser = {
-        ...user,
-        ...data.user,
-        has_financial_activation: true,
-        plan_name: selectedPlan.name,
-      };
-
-      // Backend setea cookies HttpOnly; no guardamos tokens en localStorage
-      setUser(updatedUser);
-      setIsAuthenticated(true);
-
-      setMessage(`¡Plan ${selectedPlan.name} activado correctamente!`);
-      setTimeout(() => navigate("/dashboard"), 2000);
-    } else {
-      setError(data.error || "Error al activar el plan");
+    try {
+      await activatePlan(selectedPlan);
+      navigate('/dashboard/tasks');
+    } catch (activationError) {
+      setError(activationError.message || "No se pudo activar el plan.");
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   /* ========================
@@ -239,27 +276,28 @@ const Plans = () => {
             Selecciona tu Plan
           </h1>
 
+          {error && (
+            <p className="mx-auto mb-4 max-w-2xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+              {error}
+            </p>
+          )}
+          {isLoading && (
+            <p className="mx-auto mb-4 flex max-w-2xl items-center justify-center gap-2 text-sm text-slate-600" role="status">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Activando el plan gratuito...
+            </p>
+          )}
+
           <div className="catalog-list mx-auto grid w-full grid-cols-1 gap-6 md:grid-cols-2">
             {plans.map((plan) => (
               <div
                 key={plan.slug || plan.name}
-                onClick={() => {
-                  if (!isAuthenticated || !user) {
-                    navigate('/login', { state: { from: '/deposit' } });
-                    return;
-                  }
-                  setSelectedPlan({
-                    ...plan,
-                    name: plan.name,
-                    price: Number(plan.price || 0),
-                    isFree: Boolean(plan.is_free),
-                    recommended: Boolean(plan.recommended),
-                    features: getPlanFeatures(plan.features)
-                  });
-                }}
+                onClick={() => handlePlanSelection(plan)}
+                aria-disabled={isLoading}
                 className={`catalog-card relative bg-white rounded-2xl p-6 shadow hover:-translate-y-1 hover:shadow-lg transition cursor-pointer
                   ${plan.recommended && "border-2 border-blue-600"}
                   ${plan.is_free && "border-2 border-emerald-500"}
+                  ${isLoading ? "pointer-events-none opacity-60" : ""}
                 `}
               >
                 <div className="mb-4 flex flex-wrap items-center gap-2">
