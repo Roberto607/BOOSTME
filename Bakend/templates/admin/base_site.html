@@ -583,6 +583,32 @@
       table-layout: fixed;
     }
 
+    body.app-users.model-user #changelist table {
+      min-width: 1280px;
+      table-layout: auto;
+    }
+
+    body.app-users.model-user #changelist table thead th:nth-child(2),
+    body.app-users.model-user #changelist table tbody th:nth-child(2) {
+      min-width: 170px;
+      overflow-wrap: normal;
+      white-space: nowrap;
+    }
+
+    body.app-users.model-user #changelist table thead th:nth-child(3),
+    body.app-users.model-user #changelist table tbody td:nth-child(3) {
+      min-width: 220px;
+      overflow-wrap: normal;
+      white-space: nowrap;
+    }
+
+    body.app-users.model-user #changelist table thead th:nth-child(4),
+    body.app-users.model-user #changelist table tbody td:nth-child(4) {
+      min-width: 120px;
+      overflow-wrap: normal;
+      white-space: nowrap;
+    }
+
     #changelist table thead th:not(.action-checkbox-column) {
       white-space: normal;
     }
