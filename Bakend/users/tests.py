@@ -1,10 +1,16 @@
+from datetime import timedelta
+
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIRequestFactory, APIClient, force_authenticate
 from unittest.mock import patch
 
 from users.views import ProfileView
+from users.models import AdminNotification
 from Bakend import settings as backend_settings
 
 
@@ -35,6 +41,31 @@ class ProfilePhotoTests(TestCase):
 
 
 class RenderOriginSettingsTests(TestCase):
+    def test_build_cors_allowed_origins_adds_loopback_alias_for_local_frontend(self):
+        origins = backend_settings.build_cors_allowed_origins(
+            frontend_url='http://localhost:8080',
+            raw_value='',
+            is_render=False,
+        )
+
+        self.assertIn('http://localhost:8080', origins)
+        self.assertIn('http://127.0.0.1:8080', origins)
+
+    @override_settings(
+        CORS_ALLOWED_ORIGINS=['http://127.0.0.1:8080'],
+        CORS_ALLOWED_ORIGIN_REGEXES=[],
+    )
+    def test_registration_preflight_allows_loopback_frontend_origin(self):
+        response = self.client.options(
+            '/api/users/register/',
+            HTTP_ORIGIN='http://127.0.0.1:8080',
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST',
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS='content-type',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Access-Control-Allow-Origin'], 'http://127.0.0.1:8080')
+
     def test_build_cors_allowed_origins_adds_render_hostnames_when_missing(self):
         origins = backend_settings.build_cors_allowed_origins(
             frontend_url='https://frontend.onrender.com',
@@ -73,6 +104,23 @@ class RegistrationFailureHandlingTests(TestCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertTrue(User.objects.filter(email='planfailuser@example.com').exists())
+
+    def test_registration_failure_does_not_return_success_after_transaction_rollback(self):
+        client = APIClient()
+        User = get_user_model()
+
+        with patch('users.views.RefreshToken.for_user', side_effect=RuntimeError('token-failed')):
+            response = client.post('/api/users/register/', {
+                'first_name': 'Token',
+                'last_name': 'Failure',
+                'email': 'tokenfailuser@example.com',
+                'password': 'Password123!',
+                'password2': 'Password123!',
+            }, format='json')
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.data['code'], 'registration_failed')
+        self.assertFalse(User.objects.filter(email='tokenfailuser@example.com').exists())
 
 
 class RegistrationTests(TestCase):
@@ -160,3 +208,76 @@ class LogoutViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.cookies['access']['max-age'], 0)
         self.assertEqual(response.cookies['refresh']['max-age'], 0)
+
+
+class AdminNotificationTests(TestCase):
+    def setUp(self):
+        self.User = get_user_model()
+
+    def test_new_user_registration_creates_notification(self):
+        user = self.User.objects.create_user(
+            username='newmember',
+            email='newmember@example.com',
+            password='Password123!',
+        )
+
+        notification = AdminNotification.objects.get(
+            event_type='user_registered',
+            user=user,
+        )
+        self.assertIn(user.username, notification.message)
+        self.assertFalse(notification.is_read)
+
+    def test_plan_activation_creates_notification(self):
+        user = self.User.objects.create_user(
+            username='planmember',
+            email='planmember@example.com',
+            password='Password123!',
+        )
+        plan = user.user_plan
+        plan.plan_name = 'Starter'
+        plan.save()
+
+        notification = AdminNotification.objects.get(
+            event_type='plan_activated',
+            user=user,
+        )
+        self.assertIn('Starter', notification.message)
+
+    def test_expired_plan_notification_is_created_only_once(self):
+        user = self.User.objects.create_user(
+            username='expiredmember',
+            email='expiredmember@example.com',
+            password='Password123!',
+        )
+        user.plan_name = 'Pro'
+        user.plan_expiry_date = timezone.now() - timedelta(days=1)
+        user.save(update_fields=['plan_name', 'plan_expiry_date'])
+
+        call_command('notify_expired_plans', stdout=None)
+        call_command('notify_expired_plans', stdout=None)
+
+        self.assertEqual(
+            AdminNotification.objects.filter(
+                event_type='plan_expired',
+                user=user,
+            ).count(),
+            1,
+        )
+
+    def test_admin_index_shows_notifications_panel(self):
+        user = self.User.objects.create_superuser(
+            username='adminmember',
+            email='adminmember@example.com',
+            password='Password123!',
+        )
+        self.client.force_login(user)
+
+        response = self.client.get('/admin/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Notificaciones de RiseMe')
+        self.assertContains(
+            response,
+            reverse('admin:users_adminnotification_changelist'),
+        )

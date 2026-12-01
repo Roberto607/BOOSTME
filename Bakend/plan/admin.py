@@ -1,5 +1,7 @@
 from django.contrib import admin
 from django import forms
+from django.contrib.auth import get_user_model
+from django.db.models import Count, Q
 from users.models import UserPlan
 from .models import PlanDefinition
 
@@ -86,8 +88,21 @@ class PlanDefinitionAdmin(admin.ModelAdmin):
 
 @admin.register(UserPlan)
 class UserPlanAdmin(admin.ModelAdmin):
+    change_list_template = 'admin/users/userplan/change_list.html'
     list_display = ('user', 'plan_name', 'daily_tasks', 'bonus_percentage', 'weekly_withdrawal_limit', 'price', 'is_active', 'updated_at')
-    list_filter = ('plan_name', 'is_active')
+    list_filter = ('plan_name', 'is_active', ('updated_at', admin.DateFieldListFilter))
     search_fields = ('user__username', 'user__email', 'plan_name')
+    search_help_text = 'Busca por usuario, correo o plan.'
     readonly_fields = ('created_at', 'updated_at')
     ordering = ('-updated_at',)
+    list_per_page = 25
+
+    def changelist_view(self, request, extra_context=None):
+        stats = UserPlan.objects.aggregate(
+            free=Count('pk', filter=Q(plan_name='Free')),
+            premium=Count('pk', filter=~Q(plan_name='Free')),
+            active=Count('pk', filter=Q(is_active=True)),
+        )
+        stats['users'] = get_user_model().objects.count()
+        context = {**(extra_context or {}), 'plan_dashboard_stats': stats}
+        return super().changelist_view(request, extra_context=context)

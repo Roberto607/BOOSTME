@@ -53,9 +53,8 @@ def parse_host(value: str) -> str:
     return parsed.hostname or value
 
 DEFAULT_ALLOWED_HOSTS = [
-    'boostme-backend.onrender.com',
-    'boostme.onrender.com',
-    'boostme-frontend-cpf1.onrender.com',
+    'risemee-backend.onrender.com',
+    'risemee-frontend.onrender.com',
     'localhost',
     '127.0.0.1',
     'backend',
@@ -73,7 +72,7 @@ RENDER_EXTERNAL_HOSTNAME = os.getenv('RENDER_EXTERNAL_HOSTNAME', '').strip()
 if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(parse_host(RENDER_EXTERNAL_HOSTNAME))
 
-FRONTEND_URL = os.getenv('FRONTEND_URL', 'https://boostme-frontend-cpf1.onrender.com').strip()
+FRONTEND_URL = os.getenv('FRONTEND_URL', 'https://risemee-frontend.onrender.com').strip()
 BACKEND_URL = os.getenv('BACKEND_URL', 'http://localhost:8000').rstrip('/')
 if FRONTEND_URL:
     ALLOWED_HOSTS.append(parse_host(FRONTEND_URL))
@@ -92,7 +91,7 @@ if FRONTEND_URL:
 CORS_ALLOWED_ORIGINS = [
     origin for origin in [
         FRONTEND_URL,
-        'https://boostme-frontend-cpf1.onrender.com',
+        'https://risemee-frontend.onrender.com',
         'http://localhost:5173',
         'http://127.0.0.1:5173',
     ]
@@ -100,11 +99,66 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 CORS_ALLOWED_ORIGIN_REGEXES = [
-    r'^https://localhost(:\d+)?$',
-    r'^https://127\.0\.0\.1(:\d+)?$',
     r'^https://172\.86\.114\.124(:\d+)?$',
-    r'^https://.*\.onrender\.com$'
 ]
+
+
+def build_cors_allowed_origins(frontend_url: str, raw_value: str = '', is_render: bool = False) -> list[str]:
+    origins = []
+
+    def add_origin(origin: str) -> None:
+        normalized_origin = origin.strip().rstrip('/')
+        if normalized_origin and normalized_origin not in origins:
+            origins.append(normalized_origin)
+
+    for origin in raw_value.split(','):
+        add_origin(origin)
+    add_origin(frontend_url)
+
+    frontend = urlparse(frontend_url)
+    if frontend.hostname in ('localhost', '127.0.0.1'):
+        local_alias = '127.0.0.1' if frontend.hostname == 'localhost' else 'localhost'
+        port = f':{frontend.port}' if frontend.port else ''
+        add_origin(f'{frontend.scheme}://{local_alias}{port}')
+
+    if is_render and frontend.hostname and frontend.hostname.endswith('.onrender.com'):
+        host = frontend.hostname.removeprefix('www.')
+        add_origin(f'{frontend.scheme}://www.{host}')
+    elif not is_render:
+        add_origin('http://localhost:5173')
+        add_origin('http://127.0.0.1:5173')
+
+    return origins
+
+
+def build_cors_allowed_origin_regexes(frontend_url: str, raw_value: str = '', is_render: bool = False) -> list[str]:
+    regexes = [value.strip() for value in raw_value.split(',') if value.strip()]
+
+    if is_render:
+        frontend = urlparse(frontend_url)
+        if frontend.hostname and frontend.hostname.endswith('.onrender.com'):
+            host = re.escape(frontend.hostname.removeprefix('www.'))
+            regexes.append(rf'^{re.escape(frontend.scheme)}://(?:www\.)?{host}$')
+    else:
+        regexes.extend((
+            r'^https?://localhost(:\d+)?$',
+            r'^https?://127\.0\.0\.1(:\d+)?$',
+        ))
+
+    return list(dict.fromkeys(regexes))
+
+
+CORS_ALLOWED_ORIGINS = build_cors_allowed_origins(
+    frontend_url=FRONTEND_URL,
+    raw_value=os.getenv('CORS_ALLOWED_ORIGINS', ''),
+    is_render=IS_RENDER,
+)
+
+CORS_ALLOWED_ORIGIN_REGEXES = build_cors_allowed_origin_regexes(
+    frontend_url=FRONTEND_URL,
+    raw_value=os.getenv('CORS_ALLOWED_ORIGIN_REGEXES', ''),
+    is_render=IS_RENDER,
+)
 
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_ALL_ORIGINS = False
@@ -232,13 +286,14 @@ ROOT_URLCONF = 'Bakend.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'users.context_processors.admin_notifications',
             ],
         },
     },

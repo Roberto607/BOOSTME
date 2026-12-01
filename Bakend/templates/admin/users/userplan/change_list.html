@@ -1,0 +1,35 @@
+{% extends "admin/change_list.html" %}
+
+{% block content_title %}{% endblock %}
+
+{% block content %}
+  <header class="riseme-page-hero">
+    <span class="riseme-page-hero-icon" aria-hidden="true">💳</span>
+    <span class="riseme-page-hero-copy">
+      <h1>Gestión de planes de usuarios</h1>
+      <p>Administra y gestiona los planes de suscripción de los usuarios</p>
+    </span>
+    <span class="riseme-page-hero-rocket" aria-hidden="true">🚀</span>
+  </header>
+
+  <section class="riseme-plan-stats" aria-label="Resumen de planes">
+    <article class="riseme-stat-card stat-users">
+      <span class="riseme-stat-icon" aria-hidden="true">👥</span>
+      <span><strong>{{ plan_dashboard_stats.users }}</strong><small>Total de usuarios</small></span>
+    </article>
+    <article class="riseme-stat-card stat-free">
+      <span class="riseme-stat-icon" aria-hidden="true">⭐</span>
+      <span><strong>{{ plan_dashboard_stats.free }}</strong><small>Planes Free</small></span>
+    </article>
+    <article class="riseme-stat-card stat-premium">
+      <span class="riseme-stat-icon" aria-hidden="true">👑</span>
+      <span><strong>{{ plan_dashboard_stats.premium }}</strong><small>Planes Premium</small></span>
+    </article>
+    <article class="riseme-stat-card stat-active">
+      <span class="riseme-stat-icon" aria-hidden="true">✅</span>
+      <span><strong>{{ plan_dashboard_stats.active }}</strong><small>Planes activos</small></span>
+    </article>
+  </section>
+
+  {{ block.super }}
+{% endblock %}

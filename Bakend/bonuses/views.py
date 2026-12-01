@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django.utils import timezone
 from django.db.models import Sum
+from users.notifications import create_admin_notification
 from .models import BonusType, UserBonus, UserStreak
 from .serializers import BonusTypeSerializer, UserBonusSerializer, UserStreakSerializer
 
@@ -23,6 +24,33 @@ class UserBonusViewSet(viewsets.ModelViewSet):
         if not self.request.user or not self.request.user.is_authenticated:
             return UserBonus.objects.none()
         return UserBonus.objects.filter(user=self.request.user)
+
+    @action(detail=False, methods=['post'])
+    def select_bonus(self, request):
+        if not request.user or not request.user.is_authenticated:
+            return Response(
+                {'error': 'Debes iniciar sesión para seleccionar un bono.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        try:
+            bonus = BonusType.objects.get(
+                id=request.data.get('bonus_id'),
+                is_active=True,
+            )
+        except (BonusType.DoesNotExist, ValueError, TypeError):
+            return Response(
+                {'error': 'El bono seleccionado no existe o no está activo.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        create_admin_notification(
+            event_type='bonus_selected',
+            title='Bono seleccionado',
+            message=f'{request.user.username} seleccionó el bono {bonus.name}.',
+            user=request.user,
+        )
+        return Response({'message': 'Selección de bono registrada.'})
 
     @action(detail=False, methods=['get'])
     

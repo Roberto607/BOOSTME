@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n %}
+
+{% block bodyclass %}{{ block.super }} dashboard{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content %}
+  <div id="content-main">
+    <section class="module admin-notifications" aria-labelledby="notifications-heading">
+      <h2 id="notifications-heading">Notificaciones de RiseMe</h2>
+      <div class="admin-notifications-content">
+        <p class="admin-notifications-summary">
+          <strong>{{ admin_notifications_unread_count }}</strong>
+          notificaciones sin leer
+          <a class="button" href="{{ admin_notifications_url }}">Gestionar notificaciones</a>
+        </p>
+        {% if admin_recent_notifications %}
+          <ul class="admin-notification-list">
+            {% for notification in admin_recent_notifications %}
+              <li class="{% if not notification.is_read %}is-unread{% endif %}">
+                <span>
+                  <strong>{{ notification.title }}</strong>
+                  <span>{{ notification.message }}</span>
+                </span>
+                <time>{{ notification.created_at|date:"d/m/Y H:i" }}</time>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p>No hay notificaciones todavía.</p>
+        {% endif %}
+      </div>
+    </section>
+    {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+  </div>
+{% endblock %}

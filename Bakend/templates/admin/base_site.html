@@ -1,0 +1,972 @@
+{% extends "admin/base.html" %}
+
+{% block title %}RiseMe | Administración{% endblock %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    :root {
+      --primary: #123d94;
+      --secondary: #0867e8;
+      --accent: #75d8e8;
+      --header-bg: #102c70;
+      --header-color: #f5fbff;
+      --header-link-color: #f5fbff;
+      --breadcrumbs-bg: #edf3ff;
+      --breadcrumbs-fg: #496383;
+      --breadcrumbs-link-fg: #1754b2;
+      --link-fg: #1358cb;
+      --link-hover-color: #0c3f9e;
+      --button-bg: #0867e8;
+      --button-hover-bg: #0756c3;
+    }
+
+    body {
+      background: #f2f7fb;
+    }
+
+    #header {
+      position: relative;
+      z-index: 20;
+      min-height: 60px;
+      padding: 10px 24px;
+      background: linear-gradient(110deg, #0b245c, #102f78 62%, #1245a3);
+      box-shadow: 0 4px 16px rgba(12, 39, 101, 0.2);
+    }
+
+    #branding {
+      display: flex;
+      align-items: center;
+    }
+
+    #site-name {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    #site-name a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #fff;
+    }
+
+    .riseme-brand-mark {
+      display: grid;
+      width: 36px;
+      height: 36px;
+      place-items: center;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.14);
+      font-size: 22px;
+    }
+
+    .riseme-brand-name {
+      color: #fff;
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    .riseme-user-tools {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      margin-left: auto;
+      color: #edf5ff;
+      font-size: 12px;
+    }
+
+    #user-tools {
+      margin-left: auto;
+    }
+
+    .riseme-notifications-link {
+      position: relative;
+      display: grid;
+      width: 36px;
+      height: 36px;
+      place-items: center;
+      color: #fff !important;
+      font-size: 21px;
+    }
+
+    .riseme-notification-count {
+      position: absolute;
+      top: -2px;
+      right: -5px;
+      min-width: 17px;
+      padding: 2px 4px;
+      border-radius: 99px;
+      background: #f43f5e;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.2;
+      text-align: center;
+    }
+
+    .riseme-admin-user {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: #fff;
+    }
+
+    .riseme-admin-user > span:last-child {
+      display: grid;
+      gap: 2px;
+    }
+
+    .riseme-admin-user small {
+      color: #c9d8f6;
+      font-size: 10px;
+    }
+
+    .riseme-admin-user strong {
+      font-size: 12px;
+    }
+
+    .riseme-admin-avatar {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      border-radius: 50%;
+      background: #dceaff;
+      color: #163d87;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .riseme-user-links {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .riseme-user-links a,
+    .riseme-user-links button {
+      color: #edf5ff !important;
+      font-size: 11px;
+    }
+
+    .riseme-user-links form {
+      display: inline;
+    }
+
+    .riseme-user-links button {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    #main {
+      min-height: calc(100vh - 60px);
+      background: #f2f6ff;
+    }
+
+    #nav-sidebar {
+      box-sizing: border-box;
+      flex: 0 0 205px;
+      width: 205px;
+      min-width: 205px;
+      padding: 16px 10px;
+      border-right: 1px solid #e0e9f4;
+      background: #fff;
+      box-shadow: 3px 0 14px rgba(20, 54, 100, 0.04);
+    }
+
+    .main:not(.shifted) > #nav-sidebar {
+      flex: 0 0 0;
+      left: 0;
+      width: 0;
+      min-width: 0;
+      margin-left: 0;
+      padding-right: 0;
+      padding-left: 0;
+      border-right: 0;
+    }
+
+    .main:not(.shifted) > #nav-sidebar + .content {
+      max-width: 100%;
+    }
+
+    #main .toggle-nav-sidebar::before {
+      content: "☰";
+      color: #1754b2;
+      font-size: 15px;
+    }
+
+    .main.shifted > #nav-sidebar + .content {
+      max-width: calc(100% - 244px);
+    }
+
+    #toggle-nav-sidebar {
+      width: 32px;
+      height: 32px;
+      margin: 8px 0 8px 10px;
+      border: 1px solid #e0e9f4;
+      border-radius: 8px;
+      background-color: #fff;
+      box-shadow: 0 2px 7px rgba(20, 54, 100, 0.08);
+    }
+
+    #nav-filter {
+      box-sizing: border-box;
+      width: 100%;
+      margin-bottom: 12px;
+      border: 1px solid #d5e0ed;
+      border-radius: 8px;
+      padding: 9px 10px;
+      background: #f8faff;
+    }
+
+    #nav-sidebar .module {
+      margin: 0 0 10px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    #nav-sidebar .module caption {
+      padding: 12px 8px 5px;
+      background: transparent;
+      color: #607995;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    #nav-sidebar .module th,
+    #nav-sidebar .module td {
+      padding: 8px 7px;
+      border: 0;
+      background: transparent;
+    }
+
+    #nav-sidebar .module th a {
+      color: #174eaa;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    #nav-sidebar .module .current-model th,
+    #nav-sidebar .module .current-model td {
+      border-radius: 7px;
+      background: #eaf1ff;
+    }
+
+    #nav-sidebar .module td a {
+      color: #159447;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    #site-name {
+      line-height: 1;
+    }
+
+    #content {
+      max-width: none;
+      padding: 22px 24px 30px;
+    }
+
+    .module,
+    .inline-group,
+    #changelist,
+    #changelist-filter {
+      overflow: hidden;
+      border: 1px solid #d7e4ed;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 5px 18px rgba(24, 52, 79, 0.06);
+    }
+
+    .module h2,
+    .module caption,
+    .inline-group h2 {
+      padding: 13px 16px;
+      background: #eaf3f8;
+      color: #18344f;
+      font-size: 14px;
+    }
+
+    .module table th,
+    .module table td {
+      padding: 11px 14px;
+    }
+
+    .dashboard #content-main > .module {
+      margin-bottom: 20px;
+    }
+
+    .dashboard #content {
+      box-sizing: border-box;
+      width: auto;
+      min-width: 0;
+    }
+
+    .dashboard #content-main {
+      display: grid;
+      width: 100%;
+      min-width: 0;
+      float: none;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .dashboard #content-main > .module {
+      width: auto;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .dashboard #content-main > .admin-notifications {
+      grid-column: 1 / -1;
+    }
+
+    .dashboard #content-main > .module:not(.admin-notifications) table {
+      table-layout: fixed;
+      width: 100%;
+    }
+
+    .dashboard #content-main .module th,
+    .dashboard #content-main .module td,
+    .admin-notification-list li > span {
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    .admin-notifications-content {
+      padding: 8px 16px 16px;
+    }
+
+    .admin-notifications-summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 4px 0 14px;
+    }
+
+    .admin-notifications-summary strong {
+      color: #087da5;
+      font-size: 20px;
+    }
+
+    .admin-notifications-summary .button {
+      margin-left: auto;
+      border-radius: 7px;
+      padding: 8px 12px;
+    }
+
+    .admin-notification-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .admin-notification-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 12px 10px;
+      border-top: 1px solid #e7eef3;
+      color: #496276;
+    }
+
+    .admin-notification-list li.is-unread {
+      border-left: 3px solid #0b86ad;
+      background: #f1f9fc;
+    }
+
+    .admin-notification-list li > span {
+      display: grid;
+      gap: 3px;
+    }
+
+    .admin-notification-list li strong {
+      color: #18344f;
+    }
+
+    .admin-notification-list time {
+      flex: 0 0 auto;
+      color: #6b8193;
+      font-size: 12px;
+    }
+
+    .riseme-page-hero {
+      position: relative;
+      display: flex;
+      min-height: 86px;
+      align-items: center;
+      gap: 18px;
+      overflow: hidden;
+      margin: 0 0 16px;
+      border-radius: 12px;
+      padding: 16px 20px;
+      background: linear-gradient(105deg, #0c56d5 0%, #1248b7 65%, #0752d8 100%);
+      box-shadow: 0 8px 22px rgba(18, 72, 183, 0.18);
+      color: #fff;
+    }
+
+    .riseme-page-hero-icon {
+      display: grid;
+      width: 56px;
+      height: 56px;
+      flex: 0 0 56px;
+      place-items: center;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.15);
+      font-size: 30px;
+    }
+
+    .riseme-page-hero-copy {
+      position: relative;
+      z-index: 1;
+    }
+
+    .riseme-page-hero h1 {
+      margin: 0 0 4px;
+      color: #fff;
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .riseme-page-hero p {
+      margin: 0;
+      color: #e3edff;
+      font-size: 13px;
+    }
+
+    .riseme-page-hero-rocket {
+      position: absolute;
+      right: 24px;
+      bottom: -28px;
+      color: rgba(255, 255, 255, 0.12);
+      font-size: 102px;
+      transform: rotate(-15deg);
+    }
+
+    .riseme-plan-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 0 0 16px;
+    }
+
+    .riseme-stat-card {
+      display: flex;
+      min-height: 74px;
+      align-items: center;
+      gap: 13px;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      padding: 12px 15px;
+    }
+
+    .riseme-stat-card > span:last-child {
+      display: grid;
+      gap: 2px;
+    }
+
+    .riseme-stat-card strong {
+      color: #17345f;
+      font-size: 21px;
+      line-height: 1.15;
+    }
+
+    .riseme-stat-card small {
+      color: #3c5e8b;
+      font-size: 11px;
+    }
+
+    .riseme-stat-icon {
+      display: grid;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      place-items: center;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.65);
+      font-size: 26px;
+      font-weight: 700;
+    }
+
+    .stat-users {
+      border-color: #cbdcff;
+      background: linear-gradient(135deg, #e4edff, #d9e7ff);
+    }
+
+    .stat-users .riseme-stat-icon { color: #1762dc; }
+    .stat-free {
+      border-color: #cceee4;
+      background: linear-gradient(135deg, #e4faf3, #d9f4eb);
+    }
+    .stat-free .riseme-stat-icon { color: #1caa62; }
+    .stat-premium {
+      border-color: #e2d4ff;
+      background: linear-gradient(135deg, #f1eaff, #e8ddff);
+    }
+    .stat-premium .riseme-stat-icon { color: #7a3de0; }
+    .stat-active {
+      border-color: #c4eee4;
+      background: linear-gradient(135deg, #e1faf3, #d5f5ec);
+    }
+    .stat-active .riseme-stat-icon { color: #159d77; }
+
+    .change-list #content-main {
+      min-width: 0;
+    }
+
+    .change-list ul.object-tools {
+      margin: 0 0 10px;
+    }
+
+    .change-list ul.object-tools a.addlink {
+      min-height: 36px;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 14px;
+      background: linear-gradient(100deg, #0874f9, #075be0);
+      box-shadow: 0 4px 10px rgba(8, 103, 232, 0.2);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    #changelist {
+      width: 100%;
+      overflow: visible;
+      border-radius: 12px;
+    }
+
+    #changelist .changelist-form-container {
+      overflow: hidden;
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    #changelist .changelist-form-container #toolbar {
+      border: 0;
+      border-bottom: 1px solid #e4ebf4;
+      padding: 14px 16px;
+      background: #fff;
+    }
+
+    #changelist #searchbar {
+      width: min(390px, 100%);
+      min-height: 36px;
+      border: 1px solid #d2deec;
+      border-radius: 8px;
+      padding: 8px 12px;
+      background: #fff;
+    }
+
+    #changelist .actions {
+      border: 0;
+      border-bottom: 1px solid #e4ebf4;
+      padding: 10px 16px;
+      background: #fbfcff;
+    }
+
+    #changelist .results {
+      overflow-x: auto;
+    }
+
+    #changelist table {
+      border: 0;
+      width: 100%;
+      table-layout: fixed;
+    }
+
+    #changelist table thead th:not(.action-checkbox-column) {
+      white-space: normal;
+    }
+
+    body.app-users.model-userplan #changelist table thead th:nth-child(1) { width: 4%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(2) { width: 15%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(3) { width: 11%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(4) { width: 7%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(5) { width: 11%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(6) { width: 19%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(7) { width: 8%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(8) { width: 9%; }
+    body.app-users.model-userplan #changelist table thead th:nth-child(9) { width: 16%; }
+
+    body.app-plan.model-plandefinition #changelist table {
+      min-width: 1050px;
+      table-layout: auto;
+    }
+
+    body.app-plan.model-plandefinition #changelist table thead th:last-child,
+    body.app-plan.model-plandefinition #changelist table tbody td:last-child {
+      width: 132px;
+      min-width: 132px;
+      white-space: nowrap;
+    }
+
+    body.app-plan.model-plandefinition #changelist table tbody td:last-child {
+      overflow-wrap: normal;
+      text-align: right;
+    }
+
+    #changelist table tbody th,
+    #changelist table tbody td {
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    #changelist table thead th {
+      padding: 12px 10px;
+      background: #edf3ff;
+      color: #355985;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    #changelist table tbody th,
+    #changelist table tbody td {
+      padding: 12px 10px;
+      border-bottom: 1px solid #e8eef6;
+      color: #314c6b;
+      vertical-align: middle;
+    }
+
+    #changelist table tbody tr:hover td,
+    #changelist table tbody tr:hover th {
+      background: #f5f8ff;
+    }
+
+    #changelist table tbody th a {
+      color: #1654b4;
+      font-weight: 700;
+    }
+
+    #changelist-filter {
+      box-sizing: border-box;
+      width: 190px;
+      min-width: 190px;
+      margin: 0 0 0 14px;
+      border-radius: 11px;
+      padding-bottom: 10px;
+    }
+
+    #changelist-filter h2 {
+      border-radius: 11px 11px 0 0;
+      padding: 12px 14px;
+      background: #eef4ff;
+      color: #18395f;
+    }
+
+    #changelist-filter h3 {
+      margin: 12px 12px 5px;
+      color: #526d8c;
+      font-size: 11px;
+    }
+
+    #changelist-filter ul {
+      margin: 0 12px;
+    }
+
+    #changelist-filter li {
+      padding: 4px 0;
+    }
+
+    #changelist-filter a {
+      color: #315783;
+      font-size: 11px;
+    }
+
+    .paginator {
+      padding: 10px 14px;
+      color: #526d8c;
+    }
+
+    #changelist-filter {
+      margin-left: 14px;
+    }
+
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      border-color: #c7d7e3;
+      border-radius: 6px;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus,
+    a:focus,
+    button:focus {
+      outline: 3px solid rgba(8, 125, 165, 0.24);
+      outline-offset: 1px;
+    }
+
+    @media (max-width: 1024px) {
+      body #header {
+        flex-direction: row;
+        align-items: center;
+      }
+
+      .riseme-plan-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .dashboard #content-main {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .dashboard #content-main > .admin-notifications {
+        grid-column: auto;
+      }
+    }
+
+    @media (max-width: 767px) {
+      body #header {
+        box-sizing: border-box;
+        height: auto;
+        flex-wrap: wrap;
+        flex-direction: row;
+        gap: 8px;
+        min-height: 56px;
+        padding: 8px 12px;
+      }
+
+      body #user-tools {
+        margin-left: auto;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .riseme-admin-user > span:last-child,
+      #user-tools .riseme-user-links > a {
+        display: none;
+      }
+
+      #user-tools .riseme-user-links {
+        display: flex;
+        gap: 0;
+      }
+
+      #main.main {
+        display: block;
+        position: relative;
+      }
+
+      #toggle-nav-sidebar {
+        display: block;
+        position: sticky;
+        top: 8px;
+        z-index: 1101;
+        margin: 8px;
+      }
+
+      #nav-sidebar {
+        display: none;
+        position: fixed;
+        top: 80px;
+        bottom: 0;
+        left: 0;
+        z-index: 1100;
+        width: min(280px, 85vw);
+        min-width: 0;
+        max-width: 85vw;
+        overflow-x: hidden;
+        overflow-y: auto;
+        box-shadow: 8px 0 28px rgba(20, 54, 100, 0.2);
+      }
+
+      #nav-sidebar table {
+        table-layout: fixed;
+        width: 100%;
+      }
+
+      #nav-sidebar .module td {
+        white-space: normal;
+      }
+
+      #main.shifted > #nav-sidebar {
+        display: block;
+      }
+
+      .main > #nav-sidebar + .content,
+      .main.shifted > #nav-sidebar + .content {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+      }
+
+      #main > .content {
+        box-sizing: border-box;
+        width: 100%;
+        margin: 0;
+      }
+
+      #content {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 8px 12px 20px;
+      }
+
+      .dashboard #content-main {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .riseme-user-tools {
+        gap: 9px;
+      }
+
+      #nav-sidebar {
+        flex: none;
+      }
+
+      .riseme-page-hero {
+        min-height: 78px;
+        gap: 10px;
+        padding: 12px;
+      }
+
+      .riseme-page-hero h1 {
+        font-size: 17px;
+      }
+
+      .riseme-page-hero p {
+        font-size: 11px;
+      }
+
+      .riseme-page-hero-icon {
+        width: 42px;
+        height: 42px;
+        flex-basis: 42px;
+      }
+
+      .riseme-plan-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .riseme-stat-card {
+        min-height: 66px;
+        gap: 8px;
+        padding: 9px;
+      }
+
+      .riseme-stat-card strong {
+        font-size: 18px;
+      }
+
+      .riseme-stat-icon {
+        width: 34px;
+        height: 34px;
+        flex-basis: 34px;
+        font-size: 21px;
+      }
+
+      #changelist-filter {
+        width: auto;
+        min-width: 0;
+        margin: 12px 0 0;
+      }
+
+      .admin-notification-list li {
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .admin-notifications-summary {
+        flex-wrap: wrap;
+      }
+    }
+
+    @media (max-width: 360px) {
+      body #header {
+        flex-wrap: nowrap;
+      }
+
+      .riseme-admin-user {
+        display: none;
+      }
+
+      body #user-tools {
+        flex: 1 1 auto;
+        justify-content: flex-end;
+      }
+
+      .riseme-plan-stats {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  </style>
+{% endblock %}
+
+{% block extrahead %}
+  {{ block.super }}
+  <script>
+    (() => {
+      const mobileNavigation = window.matchMedia("(max-width: 767px)");
+      const syncMobileNavigation = () => {
+        const sidebar = document.getElementById("nav-sidebar");
+        const toggle = document.getElementById("toggle-nav-sidebar");
+        const shouldOpen = !mobileNavigation.matches;
+        if (sidebar && toggle && sidebar.getAttribute("aria-expanded") !== String(shouldOpen)) {
+          toggle.click();
+        }
+      };
+
+      if (mobileNavigation.matches) {
+        localStorage.setItem("django.admin.navSidebarIsOpen", "false");
+        window.addEventListener("load", syncMobileNavigation, { once: true });
+      }
+
+      if (mobileNavigation.addEventListener) {
+        mobileNavigation.addEventListener("change", syncMobileNavigation);
+      } else {
+        mobileNavigation.addListener(syncMobileNavigation);
+      }
+    })();
+  </script>
+{% endblock %}
+
+{% block branding %}
+  <h1 id="site-name">
+    <a href="{% url 'admin:index' %}">
+      <span class="riseme-brand-mark" aria-hidden="true">🚀</span>
+      <span class="riseme-brand-name">RiseMe</span>
+    </a>
+  </h1>
+{% endblock %}
+
+{% block usertools %}
+  {% if has_permission %}
+    <div id="user-tools" class="riseme-user-tools">
+      {% if admin_notifications_url %}
+        <a class="riseme-notifications-link" href="{{ admin_notifications_url }}" aria-label="Notificaciones">
+          <span aria-hidden="true">🔔</span>
+          {% if admin_notifications_unread_count %}
+            <span class="riseme-notification-count">{{ admin_notifications_unread_count }}</span>
+          {% endif %}
+        </a>
+      {% endif %}
+      <span class="riseme-admin-user">
+        <span class="riseme-admin-avatar" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
+        <span><small>Administrador</small><strong>{% firstof user.get_short_name user.get_username %}</strong></span>
+      </span>
+      <span class="riseme-user-links">
+        {% if site_url %}<a href="{{ site_url }}">Ver sitio</a>{% endif %}
+        {% if user.has_usable_password %}
+          <a href="{% url 'admin:password_change' %}">Cambiar contraseña</a>
+        {% endif %}
+        <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
+          {% csrf_token %}
+          <button type="submit">Cerrar sesión</button>
+        </form>
+      </span>
+    </div>
+  {% endif %}
+{% endblock %}

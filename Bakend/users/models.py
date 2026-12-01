@@ -26,7 +26,7 @@ class User(AbstractUser):
     # 💰 Balance en USDT (referencia global)
     balance = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
-    # 🪙 Sistema BOOST
+    # 🪙 Sistema Rise
     boost_balance = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     purchased_boost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     earned_boost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
@@ -79,6 +79,39 @@ class User(AbstractUser):
         # que causan inserciones duplicadas (IntegrityError).
         super().save(*args, **kwargs)
 
+
+class AdminNotification(models.Model):
+    EVENT_TYPES = [
+        ('user_registered', 'Nuevo usuario'),
+        ('plan_activated', 'Plan activado'),
+        ('bonus_selected', 'Bono seleccionado'),
+        ('bonus_claimed', 'Bono reclamado'),
+        ('plan_expired', 'Plan vencido'),
+    ]
+
+    event_type = models.CharField(max_length=30, choices=EVENT_TYPES)
+    title = models.CharField(max_length=150)
+    message = models.TextField()
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admin_notifications',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_read = models.BooleanField(default=False)
+    dedupe_key = models.CharField(max_length=120, unique=True, null=True, blank=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+        verbose_name = 'notificación'
+        verbose_name_plural = 'notificaciones'
+
+    def __str__(self):
+        return self.title
+
+
 class Transaction(models.Model):
     TRANSACTION_TYPES = [
         ('deposit', 'Depósito'),
@@ -106,10 +139,10 @@ class Transaction(models.Model):
     # 💰 Monto en USDT (para depósitos y retiros)
     usdt_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
 
-    # 🪙 Monto en BOOST (para conversiones o tareas)
+    # 🪙 Monto en Rise (para conversiones o tareas)
     boost_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
 
-    # 🧾 Tasa de conversión fija (1 USDT = 100 BOOST)
+    # 🧾 Tasa de conversión fija (1 USDT = 100 Rise)
     CONVERSION_RATE = Decimal('100.00')
 
     created_at = models.DateTimeField(default=timezone.now)
@@ -138,7 +171,7 @@ class Transaction(models.Model):
         return f"{self.user.username} - {self.transaction_type} ({self.status})"
 
     def convert_usdt_to_boost(self):
-        """Convierte USDT a BOOST usando la tasa fija 1 USDT = 100 BOOST."""
+        """Convierte USDT a Rise usando la tasa fija 1 USDT = 100 Rise."""
         # Asegurar que trabajamos con Decimal para evitar TypeError
         try:
             usdt = Decimal(str(self.usdt_amount))
@@ -148,7 +181,7 @@ class Transaction(models.Model):
         return self.boost_amount
 
     def convert_boost_to_usdt(self):
-        """Convierte BOOST a USDT (para retiros simulados)."""
+        """Convierte Rise a USDT (para retiros simulados)."""
         try:
             boost = Decimal(str(self.boost_amount))
         except Exception:
@@ -202,13 +235,13 @@ class Transaction(models.Model):
         # Validar saldos
         if user.boost_balance < boost_dec:
             self.status = 'failed'
-            self.description = "Saldo BOOST insuficiente."
+            self.description = "Saldo Rise insuficiente."
             self.save()
             return False
 
         if user.earned_boost < boost_dec:
             self.status = 'failed'
-            self.description = "Solo puedes retirar BOOST ganados por tareas."
+            self.description = "Solo puedes retirar Rise ganado por tareas."
             self.save()
             return False
 
@@ -219,7 +252,7 @@ class Transaction(models.Model):
             self.save()
             return False
 
-        # Convertir BOOST a USDT
+        # Convertir Rise a USDT
         usdt_amount = boost_dec / self.CONVERSION_RATE
         
         # Enviar USDT según la red configurada para la transacción

@@ -1,7 +1,7 @@
 # accounts/admin.py
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from .models import User
+from .models import AdminNotification, User
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
@@ -37,4 +37,22 @@ class UserAdmin(BaseUserAdmin):
     filter_horizontal = ('groups', 'user_permissions',)
 
 
-# Register your models here.
+@admin.register(AdminNotification)
+class AdminNotificationAdmin(admin.ModelAdmin):
+    list_display = ('title', 'event_type', 'user', 'created_at', 'is_read')
+    list_filter = ('event_type', 'is_read', 'created_at')
+    search_fields = ('title', 'message', 'user__username', 'user__email')
+    readonly_fields = ('event_type', 'title', 'message', 'user', 'created_at', 'dedupe_key')
+    ordering = ('-created_at',)
+    actions = ('mark_as_read', 'mark_as_unread')
+
+    @admin.action(description='Marcar notificaciones seleccionadas como leídas')
+    def mark_as_read(self, request, queryset):
+        queryset.update(is_read=True)
+
+    @admin.action(description='Marcar notificaciones seleccionadas como no leídas')
+    def mark_as_unread(self, request, queryset):
+        queryset.update(is_read=False)
+
+    def has_add_permission(self, request):
+        return False
