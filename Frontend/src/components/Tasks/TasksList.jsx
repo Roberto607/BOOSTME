@@ -22,6 +22,7 @@ import {
   ClipboardCheck
 } from 'lucide-react';
 import { tasksService } from '../../services/tasksService';
+import AdsterraBanner from './AdsterraBanner';
 
 const taskTypeLabelMap = {
   profile: 'Completar perfil',
@@ -835,6 +836,8 @@ const TasksList = () => {
               });
             })()}
           </div>
+
+          <AdsterraBanner />
 
           {activeVideoTask && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6">
