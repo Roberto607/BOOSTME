@@ -1,10 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
-  Instagram,
-  Send,
-  Twitter,
-  Youtube,
   Menu,
   X,
   Rocket,
@@ -486,20 +482,6 @@ const Home = () => {
               <p className="font-semibold text-white">¿Qué encontrarás?</p>
               <p className="mt-1">Planes, recompensas, rachas y herramientas para moverte con claridad.</p>
             </div>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <a href="https://youtube.com" target="_blank" rel="noopener noreferrer" aria-label="YouTube" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-red-500/40 bg-red-500/10 text-red-400 transition hover:bg-red-500/20 hover:text-red-300">
-                <Youtube size={18} />
-              </a>
-              <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-pink-500/40 bg-pink-500/10 text-pink-400 transition hover:bg-pink-500/20 hover:text-pink-300">
-                <Instagram size={18} />
-              </a>
-              <a href="https://t.me" target="_blank" rel="noopener noreferrer" aria-label="Telegram" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-sky-500/40 bg-sky-500/10 text-sky-400 transition hover:bg-sky-500/20 hover:text-sky-300">
-                <Send size={18} />
-              </a>
-              <a href="https://x.com" target="_blank" rel="noopener noreferrer" aria-label="Twitter" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/40 bg-slate-100/10 text-slate-200 transition hover:bg-slate-200/20 hover:text-white">
-                <Twitter size={18} />
-              </a>
-            </div>
           </div>
           <div>
             <h3 className="mb-4 text-lg font-semibold text-white">Explorar</h3>
@@ -514,6 +496,7 @@ const Home = () => {
             <h3 className="mb-4 text-lg font-semibold text-white">Ayuda</h3>
             <ul className="space-y-2 text-sm text-slate-400">
               <li><Link to="/quick-help" className="transition hover:text-white">Ayuda rápida</Link></li>
+              <li><Link to="/terms" className="transition hover:text-white">Términos y condiciones</Link></li>
               <li><Link to="/privacy" className="transition hover:text-white">Política de privacidad</Link></li>
             </ul>
           </div>

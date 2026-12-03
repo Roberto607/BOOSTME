@@ -405,6 +405,7 @@ class RegisterView(APIView):
                     'email': 'email_exists' if 'Ya existe' in error else 'invalid_email',
                     'password': 'password_too_short' if 'al menos 8 caracteres' in error else 'invalid_registration',
                     'password2': 'password_mismatch',
+                    'accepted_terms': 'terms_not_accepted',
                 }
                 return Response({
                     "error": error,

@@ -152,16 +152,25 @@ def generate_registration_username(email):
     return username
 
 
+TERMS_VERSION = '1.0'
+
+
 class RegisterSerializer(serializers.ModelSerializer):
     first_name = serializers.CharField(max_length=150)
     last_name = serializers.CharField(max_length=150)
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=8)
     password2 = serializers.CharField(write_only=True)
+    accepted_terms = serializers.BooleanField(write_only=True, required=True)
 
     class Meta:
         model = User
-        fields = ('first_name', 'last_name', 'email', 'password', 'password2')
+        fields = ('first_name', 'last_name', 'email', 'password', 'password2', 'accepted_terms')
+
+    def validate_accepted_terms(self, value):
+        if not value:
+            raise serializers.ValidationError('Debes aceptar los términos y condiciones para crear una cuenta.')
+        return value
 
     def validate(self, data):
         if data['password'] != data['password2']:
@@ -185,6 +194,7 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         validated_data.pop('password2')
+        validated_data.pop('accepted_terms')
         validated_data['username'] = generate_registration_username(validated_data['email'])
         try:
             # Intentar crear el usuario usando create_user estándar
@@ -196,6 +206,8 @@ class RegisterSerializer(serializers.ModelSerializer):
                 last_name=validated_data['last_name'],
                 is_active=True,
                 is_email_verified=True,
+                terms_accepted_at=timezone.now(),
+                terms_version=TERMS_VERSION,
                 has_financial_activation=False,
                 wallet_address=None,
                 wallet_network=None,
@@ -208,6 +220,8 @@ class RegisterSerializer(serializers.ModelSerializer):
                 email=validated_data['email'],
                 first_name=validated_data['first_name'],
                 last_name=validated_data['last_name'],
+                terms_accepted_at=timezone.now(),
+                terms_version=TERMS_VERSION,
                 wallet_address=None,
                 wallet_network=None,
                 is_active=True,

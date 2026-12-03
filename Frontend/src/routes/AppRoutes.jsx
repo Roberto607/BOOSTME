@@ -19,6 +19,7 @@ import HelpPage from "../components/HelpPage";
 import QuickHelpPage from "../components/QuickHelpPage";
 import WithdrawInfoPage from "../components/WithdrawInfoPage";
 import PrivacyPage from "../components/PrivacyPage";
+import TermsPage from "../components/TermsPage";
 import HowItWorksPage from "../components/HowItWorksPage";
 
 const ProtectedRoute = ({ children }) => {
@@ -70,6 +71,7 @@ const AppRoutes = () => {
       <Route path="/quick-help" element={<QuickHelpPage />} />
       <Route path="/withdraw-info" element={<WithdrawInfoPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
       <Route path="/how-it-works" element={<HowItWorksPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

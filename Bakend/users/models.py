@@ -7,6 +7,8 @@ from decimal import Decimal
 class User(AbstractUser):
     email = models.EmailField(unique=True)
     is_email_verified = models.BooleanField(default=False)
+    terms_accepted_at = models.DateTimeField(null=True, blank=True)
+    terms_version = models.CharField(max_length=20, blank=True, default='')
     wallet_address = models.CharField(max_length=66, blank=True, null=True, unique=True)
     wallet_network = models.CharField(max_length=20, blank=True, null=True, default='polygon')
     is_wallet_verified = models.BooleanField(default=False)

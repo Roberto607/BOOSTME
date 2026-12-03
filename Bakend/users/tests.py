@@ -100,6 +100,7 @@ class RegistrationFailureHandlingTests(TestCase):
                 'email': 'planfailuser@example.com',
                 'password': 'Password123!',
                 'password2': 'Password123!',
+                'accepted_terms': True,
             }, format='json')
 
         self.assertEqual(response.status_code, 201)
@@ -116,6 +117,7 @@ class RegistrationFailureHandlingTests(TestCase):
                 'email': 'tokenfailuser@example.com',
                 'password': 'Password123!',
                 'password2': 'Password123!',
+                'accepted_terms': True,
             }, format='json')
 
         self.assertEqual(response.status_code, 500)
@@ -132,6 +134,7 @@ class RegistrationTests(TestCase):
             'email': 'manualverify1@example.com',
             'password': 'Password123!',
             'password2': 'Password123!',
+            'accepted_terms': True,
         }, format='json')
 
         self.assertEqual(response.status_code, 201)
@@ -141,6 +144,8 @@ class RegistrationTests(TestCase):
         self.assertEqual(user.last_name, 'Lovelace')
         self.assertTrue(user.is_active)
         self.assertTrue(user.is_email_verified)
+        self.assertIsNotNone(user.terms_accepted_at)
+        self.assertEqual(user.terms_version, '1.0')
         self.assertIsNone(user.wallet_address)
         self.assertNotIn('next_step', response.data)
         self.assertEqual(response.data['user']['first_name'], 'Ada')
@@ -168,10 +173,38 @@ class RegistrationTests(TestCase):
             'email': 'mismatch@example.com',
             'password': 'Password123!',
             'password2': 'Different123!',
+            'accepted_terms': True,
         }, format='json')
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data.get('code'), 'password_mismatch')
+
+    def test_register_requires_terms_acceptance(self):
+        response = APIClient().post('/api/users/register/', {
+            'first_name': 'No',
+            'last_name': 'Consent',
+            'email': 'termsmissing@example.com',
+            'password': 'Password123!',
+            'password2': 'Password123!',
+            'accepted_terms': False,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data.get('code'), 'terms_not_accepted')
+        self.assertFalse(get_user_model().objects.filter(email='termsmissing@example.com').exists())
+
+    def test_register_rejects_missing_terms_acceptance(self):
+        response = APIClient().post('/api/users/register/', {
+            'first_name': 'Missing',
+            'last_name': 'Consent',
+            'email': 'termsabsent@example.com',
+            'password': 'Password123!',
+            'password2': 'Password123!',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data.get('code'), 'terms_not_accepted')
+        self.assertFalse(get_user_model().objects.filter(email='termsabsent@example.com').exists())
 
 
 class LoginViewTests(TestCase):

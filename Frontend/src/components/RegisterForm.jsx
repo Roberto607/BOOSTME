@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { API_BASE_URL } from "../Base";
 
@@ -12,6 +12,7 @@ const RegisterForm = () => {
     const [confirmPassword, setConfirmPassword] = useState("");
     const [firstName, setFirstName] = useState("");
     const [lastName, setLastName] = useState("");
+    const [acceptedTerms, setAcceptedTerms] = useState(false);
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [loading, setLoading] = useState(false);
@@ -27,6 +28,10 @@ const RegisterForm = () => {
 
         if (!firstName.trim() || !lastName.trim() || !email.trim() || !password || !confirmPassword) {
             return setError("Todos los campos son requeridos");
+        }
+
+        if (!acceptedTerms) {
+            return setError("Debes aceptar los términos y condiciones para crear una cuenta");
         }
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -69,7 +74,8 @@ const RegisterForm = () => {
                     last_name: lastName.trim(),
                     email: email.trim().toLowerCase(),
                     password,
-                    password2: confirmPassword
+                    password2: confirmPassword,
+                    accepted_terms: acceptedTerms
                 }),
                 credentials: 'include' // Importante para manejar cookies
             });
@@ -131,6 +137,9 @@ const RegisterForm = () => {
                         break;
                     case "password_mismatch":
                         setError("Las contraseñas no coinciden");
+                        break;
+                    case "terms_not_accepted":
+                        setError("Debes aceptar los términos y condiciones para crear una cuenta");
                         break;
                     default:
                         setError(data?.error || data?.detail || "Error al crear la cuenta");
@@ -237,8 +246,31 @@ const RegisterForm = () => {
                     required
                     disabled={loading}
                     minLength={8}
-                    className="auth-input w-full p-3 mb-6 rounded-lg border text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 transition"
+                    className="auth-input w-full p-3 mb-4 rounded-lg border text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 transition"
                 />
+
+                <div className="mb-6 flex items-start gap-3 text-sm text-gray-600">
+                    <input
+                        id="acceptedTerms"
+                        name="acceptedTerms"
+                        type="checkbox"
+                        checked={acceptedTerms}
+                        onChange={(event) => setAcceptedTerms(event.target.checked)}
+                        required
+                        disabled={loading}
+                        className="mt-1 h-4 w-4 shrink-0 accent-blue-600"
+                    />
+                    <label htmlFor="acceptedTerms">
+                        He leído y acepto los{" "}
+                        <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline">
+                            Términos y condiciones
+                        </Link>{" "}
+                        y la{" "}
+                        <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline">
+                            Política de privacidad
+                        </Link>.
+                    </label>
+                </div>
 
                 <button
                     type="submit"
