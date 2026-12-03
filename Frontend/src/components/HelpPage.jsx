@@ -37,7 +37,7 @@ const HelpPage = () => {
         <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Centro de ayuda</p>
         <h1 style={{ margin: '8px 0 12px', fontSize: '2rem', color: '#0f172a' }}>¿Necesitas ayuda?</h1>
         <p style={{ margin: '0 0 18px', lineHeight: 1.7, color: '#4b5563' }}>
-          En BoostMe queremos que tu experiencia sea clara y sencilla. Aquí encontrarás respuestas rápidas sobre tu cuenta, planes, seguridad y soporte.
+          En RiseMe queremos que tu experiencia sea clara y sencilla. Aquí encontrarás respuestas rápidas sobre tu cuenta, planes, seguridad y soporte.
         </p>
 
         <div style={{ display: 'grid', gap: '16px', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', marginTop: '24px' }}>

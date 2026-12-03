@@ -1,0 +1,8 @@
+www.riseme.store {
+    redir https://riseme.store{uri} permanent
+}
+
+riseme.store {
+    encode zstd gzip
+    reverse_proxy frontend:80
+}

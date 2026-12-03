@@ -104,7 +104,7 @@ const AdMobRewarded = ({ onAdWatched, userId }) => {
             className={`ad-button ${adLoaded ? 'ready' : 'loading'}`}
         >
             {isLoading ? 'Viendo anuncio...' :
-             adLoaded ? 'Ver anuncio (+2 BOOST)' :
+             adLoaded ? 'Ver anuncio (+2 Rise)' :
              'Preparando anuncio...'}
         </button>
     );

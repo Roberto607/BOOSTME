@@ -61,7 +61,7 @@ def _send_html_mail(subject, message, recipient_list, text_content=None, from_em
     try:
         email_message = EmailMultiAlternatives(
             subject,
-            text_content or 'Activa tu cuenta en BoostMe.',
+            text_content or 'Activa tu cuenta en RiseMe.',
             from_email or settings.DEFAULT_FROM_EMAIL,
             recipient_list,
         )
@@ -113,7 +113,7 @@ def _verify_wallet_signature(wallet_address: str, nonce: str, signature: str) ->
     if Web3 is None:
         raise ImportError('web3 is required for wallet signature verification')
     try:
-        message = encode_defunct(text=f"BoostMe verification nonce: {nonce}")
+        message = encode_defunct(text=f"RiseMe verification nonce: {nonce}")
         signer = Web3().eth.account.recover_message(message, signature=signature)
         return signer.lower() == wallet_address.lower()
     except Exception as exc:
@@ -122,11 +122,11 @@ def _verify_wallet_signature(wallet_address: str, nonce: str, signature: str) ->
 
 
 def _verify_tron_message_signature(wallet_address: str, nonce: str, signature: str) -> bool:
-    """Verify a TRON message signature for the BoostMe nonce message."""
+    """Verify a TRON message signature for the RiseMe nonce message."""
     if Signature is None or tron_hash_message is None:
         raise ImportError('tronpy is required for TRON signature verification')
     try:
-        msg = f"BoostMe verification nonce: {nonce}"
+        msg = f"RiseMe verification nonce: {nonce}"
         # Normalize signature string
         sig_hex = signature
         if isinstance(sig_hex, str) and sig_hex.startswith('0x'):
@@ -344,7 +344,7 @@ class ContactView(APIView):
             if not all([name, email, message]):
                 return Response({"error": "Todos los campos son requeridos"}, status=status.HTTP_400_BAD_REQUEST)
 
-            subject = f"Solicitud de contacto desde BoostMe - {name}"
+            subject = f"Solicitud de contacto desde RiseMe - {name}"
             body = (
                 f"Nombre: {name}\n"
                 f"Correo: {email}\n\n"
@@ -490,15 +490,9 @@ class RegisterView(APIView):
                     
         except Exception as e:
             logger.error(f"Error en el registro: {str(e)}", exc_info=True)
-            if user is not None:
-                return Response({
-                    "message": "Registro creado, pero el proceso finalizó con una advertencia. Revisa tu correo o intenta más tarde.",
-                    "warning": "registration_completed_with_warning",
-                    "detail": str(e) if settings.DEBUG else None
-                }, status=status.HTTP_201_CREATED)
-
             return Response({
-                "error": "Error interno del servidor",
+                "error": "No se pudo completar el registro. Intenta de nuevo.",
+                "code": "registration_failed",
                 "detail": str(e) if settings.DEBUG else None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -935,7 +929,7 @@ class DepositView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             user = request.user
-            boost_equiv = amount_usdt * 100  # 1 USDT = 100 BOOST
+            boost_equiv = amount_usdt * 100  # 1 USDT = 100 Rise
 
             with transaction.atomic():
                 # Actualizar cuenta y balance
@@ -1125,7 +1119,7 @@ class WithdrawView(APIView):
 
             if boost_amount > user.earned_boost:
                 return Response({
-                    'error': 'Solo puedes retirar BOOST ganados por tareas',
+                    'error': 'Solo puedes retirar Rise ganado por tareas',
                     'code': 'insufficient_earned_boost'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1137,7 +1131,7 @@ class WithdrawView(APIView):
 
             if boost_amount > user.boost_balance:
                 return Response({
-                    'error': 'Saldo BOOST insuficiente',
+                    'error': 'Saldo Rise insuficiente',
                     'code': 'insufficient_balance'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1148,7 +1142,7 @@ class WithdrawView(APIView):
                 user_wallet_address=wallet_address,
                 blockchain_network=network,
                 status='pending',
-                description='Solicitud de retiro BOOST a USDT'
+                description='Solicitud de retiro Rise a USDT'
             )
 
             if not transaction.complete_withdrawal():
@@ -1160,15 +1154,15 @@ class WithdrawView(APIView):
             # Enviar notificación por email al usuario informando tiempos de espera
             def _send_withdraw_email():
                 try:
-                    subject = 'Confirmación de retiro en BoostMe'
+                    subject = 'Confirmación de retiro en RiseMe'
                     # Texto plano como fallback
                     plain_message = (
                         f"Hola {user.username},\n\n"
-                        f"Tu solicitud de retiro de {boost_amount} BOOST ha sido procesada. "
+                        f"Tu solicitud de retiro de {boost_amount} Rise ha sido procesada. "
                         f"El monto convertido corresponde a {transaction.usdt_amount} USDT y será acreditado en tu wallet. "
                         f"Hash de transacción: {transaction.tx_hash}\n"
                         "Por favor espera hasta 2-5 minutos para la confirmación de tu retiro en Polygon.\n\n"
-                        "Gracias por usar BoostMe.\n"
+                        "Gracias por usar RiseMe.\n"
                     )
 
                     html_message = render_to_string('users/withdrawal_email.html', {
@@ -1313,7 +1307,7 @@ class ResendVerificationView(APIView):
                 )
 
                 # Construir mensaje de email
-                mail_subject = 'Activa tu cuenta en BoostMe'
+                mail_subject = 'Activa tu cuenta en RiseMe'
 
                 # Verificar si existe el template de email
                 try:
@@ -1329,7 +1323,7 @@ class ResendVerificationView(APIView):
                     logger.error(f"Error al renderizar el template de email: {template_error}")
                     # Crear un mensaje simple si el template falla
                     message = f"""
-                    <h2>Bienvenido a BoostMe, {user.username}!</h2>
+                    <h2>Bienvenido a RiseMe, {user.username}!</h2>
                     <p>Gracias por registrarte. Para activar tu cuenta, por favor haz clic en el siguiente enlace:</p>
                     <p><a href="{verification_link}">Verificar mi cuenta</a></p>
                     <p>Si no puedes hacer clic en el enlace, copia y pega la siguiente URL en tu navegador:</p>
@@ -1339,7 +1333,7 @@ class ResendVerificationView(APIView):
 
                 plain_text = (
                     f"Hola {user.username},\n\n"
-                    f"Gracias por registrarte en BoostMe. Confirma tu correo aquí: {verification_link}\n\n"
+                    f"Gracias por registrarte en RiseMe. Confirma tu correo aquí: {verification_link}\n\n"
                     "Si no creaste esta cuenta, puedes ignorar este mensaje."
                 )
 

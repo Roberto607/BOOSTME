@@ -5,7 +5,7 @@ const explicitApiBaseUrl = normalizeBaseUrl(
 );
 
 const defaultApiBaseUrl = import.meta.env.PROD
-  ? (explicitApiBaseUrl || "https://boostme-backend.onrender.com")
+  ? (explicitApiBaseUrl || "https://risemee-backend.onrender.com")
   : (explicitApiBaseUrl || "http://localhost:8000");
 
 const resolvedApiBaseUrl = explicitApiBaseUrl || defaultApiBaseUrl;

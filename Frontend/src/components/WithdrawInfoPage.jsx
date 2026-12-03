@@ -29,7 +29,7 @@ const WithdrawInfoPage = () => {
         <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: '#0ea5e9', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Retiros</p>
         <h1 style={{ margin: '8px 0 12px', fontSize: '2rem', color: '#0f172a' }}>Cómo hacer un retiro</h1>
         <p style={{ margin: '0 0 18px', lineHeight: 1.7, color: '#4b5563' }}>
-          Aquí tienes una guía simple para entender cómo funciona el proceso de retiros en BoostMe.
+          Aquí tienes una guía simple para entender cómo funciona el proceso de retiros en RiseMe.
         </p>
 
         <div style={{ display: 'grid', gap: '14px', marginTop: '20px' }}>

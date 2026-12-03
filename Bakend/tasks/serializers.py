@@ -54,7 +54,7 @@ class TaskCompletionSerializer(serializers.ModelSerializer):
 
     def get_boost_earned(self, obj):
         """
-        Calcula los BOOST ganados basados en el tipo de tarea.
+        Calcula las unidades Rise ganadas basadas en el tipo de tarea.
         """
         boost_rewards = {
             'like': 2.00,

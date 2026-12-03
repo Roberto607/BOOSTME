@@ -14,7 +14,6 @@ import {
   Zap,
   ChevronRight
 } from 'lucide-react';
-import brandLogo from '../../static/815d5f7c-080a-42a9-8b47-e4b4bb175e24.png';
 import { useAuth } from '../contexts/AuthContext';
 
 const features = [
@@ -172,9 +171,11 @@ const Home = () => {
       <header className={`home-header sticky top-0 z-50 ${navVisible || menuOpen ? '' : 'home-header-hidden'}`}>
         <div className="home-header-inner mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6 lg:px-8">
           <div className="home-brand flex items-center gap-3">
-            <img src={brandLogo} alt="BoostMe logo" className="h-8 w-auto object-contain sm:h-9 md:h-10" />
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-blue-700 text-white shadow-md">
+              <Rocket size={20} aria-hidden="true" />
+            </span>
             <span className="home-brand-name text-lg font-bold tracking-tight md:text-xl">
-              Boost<span>Me</span>
+              Rise<span>Me</span>
             </span>
           </div>
 
@@ -459,7 +460,7 @@ const Home = () => {
 
         <section className="home-cta-section px-4 py-12 text-center text-white sm:px-6 md:py-16 lg:px-8">
           <h2 className="text-2xl font-bold sm:text-3xl md:text-4xl">Empieza hoy y convierte tus minutos en oportunidades.</h2>
-          <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-200 sm:text-lg sm:leading-8">Tu tiempo tiene valor. Haz que cada minuto cuente con BoostMe.</p>
+          <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-200 sm:text-lg sm:leading-8">Tu tiempo tiene valor. Haz que cada minuto cuente con RiseMe.</p>
           <button
             onClick={() => navigate('/register')}
             className="mt-8 rounded-full bg-white px-6 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-100"
@@ -472,11 +473,13 @@ const Home = () => {
         <div className="mx-auto grid max-w-6xl gap-8 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <img src={brandLogo} alt="BoostMe logo" className="h-10 w-auto" />
-              <h3 className="text-xl font-semibold text-white">BoostMe</h3>
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-blue-700 text-white">
+                <Rocket size={22} aria-hidden="true" />
+              </span>
+              <h3 className="text-xl font-semibold text-white">RiseMe</h3>
             </div>
             <p className="max-w-sm text-sm leading-7 text-slate-400">
-              BoostMe convierte tareas, bonos y referencias en una experiencia simple para ganar valor, seguir tus logros y gestionar tus retiros desde un solo lugar.
+              RiseMe convierte tareas, bonos y referencias en una experiencia simple para ganar valor, seguir tus logros y gestionar tus retiros desde un solo lugar.
             </p>
             <div className="rounded-2xl border border-slate-700/70 bg-slate-800/40 p-3 text-sm text-slate-300">
               <p className="font-semibold text-white">¿Qué encontrarás?</p>
@@ -511,7 +514,7 @@ const Home = () => {
           </div>
         </div>
         <div className="mt-10 border-t border-slate-800 pt-6 text-center text-sm text-slate-500">
-          © 2026 BoostMe. Todos los derechos reservados.
+          © 2026 RiseMe. Todos los derechos reservados.
         </div>
       </footer>
     </div>

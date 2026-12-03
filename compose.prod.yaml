@@ -1,0 +1,45 @@
+services:
+  backend:
+    environment:
+      DEBUG: "false"
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      SECURE_HSTS_SECONDS: "31536000"
+      SECURE_COOKIES: "true"
+      COOKIE_SAMESITE: Lax
+      JWT_COOKIE_SAMESITE: Lax
+      ALLOWED_HOSTS: riseme.store,www.riseme.store,localhost,127.0.0.1,backend
+      FRONTEND_URL: https://riseme.store
+      BACKEND_URL: https://riseme.store
+      POSTGRES_DB: ${POSTGRES_DB:-boostme_db}
+      POSTGRES_USER: ${POSTGRES_USER:-boostme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:?Set DJANGO_SUPERUSER_PASSWORD in .env}
+
+  notifications-scheduler:
+    environment:
+      DEBUG: "false"
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+  frontend:
+    build:
+      args:
+        VITE_API_URL: https://riseme.store
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
+volumes:
+  caddy_data:
+  caddy_config:

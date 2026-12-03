@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import brandLogo from '../../static/815d5f7c-080a-42a9-8b47-e4b4bb175e24.png';
+import { Rocket } from 'lucide-react';
 
 const steps = [
   {
@@ -29,8 +29,10 @@ const HowItWorksPage = () => {
       <header className="how-it-works-header">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 md:px-6 lg:px-8">
           <button onClick={() => navigate('/')} className="flex items-center gap-3">
-            <img src={brandLogo} alt="BoostMe logo" className="h-9 w-auto object-contain md:h-10" />
-            <span className="how-it-works-brand text-xl font-bold tracking-tight md:text-2xl">BoostMe</span>
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-blue-700 text-white">
+              <Rocket size={22} aria-hidden="true" />
+            </span>
+            <span className="how-it-works-brand text-xl font-bold tracking-tight md:text-2xl">RiseMe</span>
           </button>
           <button
             onClick={() => navigate('/register')}
@@ -45,13 +47,13 @@ const HowItWorksPage = () => {
         <div className="how-it-works-panel mx-auto max-w-6xl rounded-[2rem] p-8 md:p-10">
           <div className="max-w-3xl">
             <span className="mb-3 inline-flex rounded-full bg-gradient-to-r from-slate-900 via-sky-700 to-amber-400 px-3 py-1 text-sm font-semibold text-white">
-              Cómo funciona BoostMe
+              Cómo funciona RiseMe
             </span>
             <h1 className="how-it-works-title text-4xl font-bold leading-tight md:text-5xl">
               Una plataforma simple para convertir tu tiempo en recompensas reales.
             </h1>
             <p className="how-it-works-intro mt-5 text-lg leading-8">
-              BoostMe está pensada para que cualquier persona pueda empezar fácilmente: registrarse, completar tareas, acumular progreso y acceder a bonos y retiros de forma clara.
+              RiseMe está pensada para que cualquier persona pueda empezar fácilmente: registrarse, completar tareas, acumular progreso y acceder a bonos y retiros de forma clara.
             </p>
           </div>
 

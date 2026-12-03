@@ -295,7 +295,7 @@ const Profile = () => {
 
       {/* STATS */}
       <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-        <Stat title="Ganancias Totales" value={`${formatNumber(profileData.totalEarnings)} BOOST`} />
+        <Stat title="Ganancias Totales" value={`${formatNumber(profileData.totalEarnings)} Rise`} />
         <Stat title="Tareas Completadas" value={formatNumber(profileData.completedTasks)} />
       </section>
 
@@ -307,7 +307,7 @@ const Profile = () => {
           </div>
           <div className="space-y-2 text-sm text-gray-600">
             <div className="flex justify-between"><span>Plan</span><span className="font-medium text-gray-800">{user?.user_plan?.plan_name || user?.plan_name || 'Free'}</span></div>
-            <div className="flex justify-between"><span>Balance</span><span className="font-medium text-gray-800">{formatNumber(user?.boost_balance || 0)} BOOST</span></div>
+            <div className="flex justify-between"><span>Balance</span><span className="font-medium text-gray-800">{formatNumber(user?.boost_balance || 0)} Rise</span></div>
             <div className="flex justify-between"><span>Cuenta verificada</span><span className="font-medium text-gray-800">{user?.is_verified ? 'Sí' : 'No'}</span></div>
             <div className="flex justify-between"><span>Activación financiera</span><span className="font-medium text-gray-800">{user?.has_financial_activation ? 'Sí' : 'No'}</span></div>
           </div>

@@ -83,7 +83,7 @@ class TaskFlowTests(TestCase):
             user=self.user,
             task_type='profile',
             boost_reward=3.00,
-            description='Completa tu perfil para activar tu cuenta en BoostMe.',
+            description='Completa tu perfil para activar tu cuenta en RiseMe.',
             status='pending',
             expires_at=timezone.now() + timezone.timedelta(hours=24)
         )
@@ -130,7 +130,7 @@ class TaskFlowTests(TestCase):
             user=self.user,
             task_type='survey',
             boost_reward=6.00,
-            description='Completa una encuesta breve para mejorar BoostMe.',
+            description='Completa una encuesta breve para mejorar RiseMe.',
             status='pending',
             content_data={
                 'survey_title': 'Preferencias de usuario',
@@ -174,7 +174,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(len(set(seen_titles)), 10)
 
     def test_survey_completion_schedules_a_new_survey_after_cooldown_even_when_templates_are_exhausted(self):
-        for title in ['Encuesta interna de BoostMe', 'Encuesta de satisfacción BoostMe', 'Encuesta de feedback BoostMe']:
+        for title in ['Encuesta interna de RiseMe', 'Encuesta de satisfacción RiseMe', 'Encuesta de feedback RiseMe']:
             Task.objects.create(
                 user=self.user,
                 task_type='survey',

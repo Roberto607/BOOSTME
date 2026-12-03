@@ -68,7 +68,7 @@ const VerifyWallet = () => {
           try {
             const nonceParam = params.get('wallet_verification_nonce') || params.get('nonce') || window.__boostme_nonce || '';
             const nonce = nonceParam;
-            const message = 'BoostMe verification nonce: ' + nonce;
+            const message = 'RiseMe verification nonce: ' + nonce;
             console.log('[BoostMe] AUTO-DEBUG tronWebPresent', !!tronWeb);
             console.log('[BoostMe] AUTO-DEBUG tronWeb summary', {
               defaultAddress: tronWeb.defaultAddress,
@@ -438,7 +438,7 @@ const VerifyWallet = () => {
       return;
     }
 
-    const message = `BoostMe verification nonce: ${nonce}`;
+    const message = `RiseMe verification nonce: ${nonce}`;
 
     try {
       setLoading(true);

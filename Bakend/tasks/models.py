@@ -102,7 +102,7 @@ class Task(models.Model):
         }
 
     def complete_task(self, watched_seconds=None):
-        """Marca la tarea como completada y actualiza los BOOST del usuario."""
+        """Marca la tarea como completada y actualiza el saldo Rise del usuario."""
         if self.status != 'pending':
             return False
 
@@ -114,7 +114,7 @@ class Task(models.Model):
             content_data['watched_seconds'] = watched_seconds
             self.content_data = content_data
         
-        # Actualizar BOOST del usuario
+        # Actualizar el saldo Rise del usuario
         user = self.user
         user.earned_boost += self.boost_reward
         user.boost_balance += self.boost_reward
@@ -173,7 +173,7 @@ class Task(models.Model):
             Transaction.objects.create(
                 user=referrer,
                 transaction_type='referral',
-                usdt_amount=referral_earning / 10,  # Convertir BOOST a USDT
+                usdt_amount=referral_earning / 10,  # Convertir Rise a USDT
                 status='completed'
             )
         

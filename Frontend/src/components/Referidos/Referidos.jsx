@@ -154,7 +154,7 @@ const Referidos = () => {
           Sistema de Referidos
         </h1>
         <p className="text-sm sm:text-base text-gray-600">
-          Gana dinero invitando amigos a BoostMe
+          Gana dinero invitando amigos a RiseMe
         </p>
       </div>
 

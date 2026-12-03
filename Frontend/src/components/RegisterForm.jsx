@@ -5,7 +5,7 @@ import { API_BASE_URL } from "../Base";
 
 const RegisterForm = () => {
     const navigate = useNavigate();
-    const { user, setUser, setAccessToken, setIsAuthenticated } = useAuth();
+    const { user, updateAuthState } = useAuth();
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -63,10 +63,7 @@ const RegisterForm = () => {
             setSuccess("");
             setLoading(true);
 
-            const registerUrl = `${API_BASE_URL}/register/`;
-            console.log("Register URL:", registerUrl);
-
-            const response = await fetch(registerUrl, {
+            const response = await fetch(`${API_BASE_URL}/register/`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -98,15 +95,16 @@ const RegisterForm = () => {
             }
 
             if (response.ok) {
-                const userData = data?.user || null;
-                const token = data?.access || null;
-
-                setUser(userData);
-                if (token) {
-                    setAccessToken(token);
+                if (!data?.user || typeof data.access !== "string" || !data.access) {
+                    throw new Error(data?.error || data?.message || "El servidor no devolvió una sesión válida");
                 }
 
-                setIsAuthenticated(true);
+                updateAuthState({
+                    user: data.user,
+                    accessToken: data.access,
+                    isAuthenticated: true,
+                    loading: false
+                });
                 setSuccess(data?.message || "Registro exitoso. Tu cuenta está lista para iniciar sesión.");
             } else {
                 // Manejar códigos de error específicos del backend
@@ -150,11 +148,11 @@ const RegisterForm = () => {
             if (err.name === 'TypeError' && err.message.includes('Failed to fetch')) {
                 setError("No se pudo conectar con el servidor. Verifica tu conexión o intenta más tarde.");
             } else {
-                setError("Error de conexión. Intenta más tarde.");
+                setError(err.message || "Error de conexión. Intenta más tarde.");
             }
+        } finally {
+            setLoading(false);
         }
-
-        setLoading(false);
     };
 
     return (
@@ -163,7 +161,8 @@ const RegisterForm = () => {
                 onSubmit={handleSubmit}
                 className="auth-card auth-register-card rounded-2xl p-8 md:p-10 w-full max-w-md animate-fadeIn flex flex-col"
             >
-                <h2 className="auth-title text-2xl font-semibold mb-6 text-center">Crear Cuenta</h2>
+                <h1 className="auth-brand text-center text-3xl font-bold mb-1">RiseMe</h1>
+                <h2 className="auth-title text-xl font-semibold mb-6 text-center">Crear Cuenta</h2>
 
                 {(error || success) && (
                     <div className="mb-4 space-y-2">
@@ -262,11 +261,11 @@ const RegisterForm = () => {
                     />
                     <label htmlFor="acceptedTerms">
                         He leído y acepto los{" "}
-                        <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline">
+                        <Link to="/terms" className="font-medium text-blue-700 underline">
                             Términos y condiciones
                         </Link>{" "}
                         y la{" "}
-                        <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline">
+                        <Link to="/privacy" className="font-medium text-blue-700 underline">
                             Política de privacidad
                         </Link>.
                     </label>

@@ -62,7 +62,7 @@ const Login = () => {
                     onSubmit={handleSubmit} 
                     className="auth-card auth-login-card p-8 rounded-2xl flex flex-col"
                 >
-                    <h1 className="auth-brand text-center text-3xl font-bold mb-1">BoostMe</h1>
+                    <h1 className="auth-brand text-center text-3xl font-bold mb-1">RiseMe</h1>
                     <h2 className="auth-title text-center text-xl mb-6 font-semibold">Iniciar Sesión</h2>
 
                     {errors.general && (

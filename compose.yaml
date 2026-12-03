@@ -64,6 +64,36 @@ services:
       retries: 10
       start_period: 30s
 
+  notifications-scheduler:
+    build:
+      context: ./Bakend
+      dockerfile: Dockerfile.prod
+    command: ["sh", "-c", "while true; do python manage.py notify_expired_plans; sleep 3600; done"]
+    restart: unless-stopped
+    environment:
+      DEBUG: "true"
+      SECRET_KEY: ${SECRET_KEY:-docker-local-only-change-me}
+      DATABASE_URL: ""
+      POSTGRES_URL: ""
+      POSTGRESQL_URL: ""
+      DB_URL: ""
+      DATABASE_URL_NON_POOLING: ""
+      RENDER_DATABASE_URL: ""
+      INTERNAL_DATABASE_URL: ""
+      DATABASE_URL_INTERNAL: ""
+      INTERNAL_DB_URL: ""
+      POSTGRES_DB: ${POSTGRES_DB:-boostme_db}
+      POSTGRES_USER: ${POSTGRES_USER:-boostme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-2025}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+    env_file:
+      - path: ./.env
+        required: false
+    depends_on:
+      backend:
+        condition: service_healthy
+
   frontend:
     build:
       context: ./Frontend
@@ -72,7 +102,7 @@ services:
         VITE_API_URL: http://localhost:${FRONTEND_PORT:-8080}
     restart: unless-stopped
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy

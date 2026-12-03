@@ -295,8 +295,8 @@ const TasksList = () => {
           status: task.status === 'completed' ? 'completed' : isPendingSurvey ? 'locked' : 'available',
           progress: task.status === 'completed' ? 1 : 0,
           maxProgress: 1,
-          provider: task.provider || 'BoostMe',
-          payoutType: task.payoutType || 'Boost demo',
+          provider: task.provider || 'RiseMe',
+          payoutType: task.payoutType || 'Rise demo',
           url: taskUrl,
           actionUrl: task.action_url || null,
           contentData: task.content_data || task.action_data || {},
@@ -925,7 +925,7 @@ const TasksList = () => {
                 <div className="max-h-[calc(100vh-14rem)] overflow-y-auto space-y-6 px-4 py-4 sm:px-6 sm:py-5">
                   <div className="rounded-3xl bg-slate-50 p-5">
                     <h4 className="text-lg font-semibold text-slate-900">{activeSurveyTask.contentData?.survey_title || 'Encuesta'}</h4>
-                    <p className="mt-2 text-sm text-slate-600">Responde las preguntas y completa la tarea para ganar tu boost.</p>
+                    <p className="mt-2 text-sm text-slate-600">Responde las preguntas y completa la tarea para ganar Rise.</p>
                   </div>
                   {activeSurveyTask.contentData?.questions?.map((question) => (
                     <div key={question.id} className="rounded-3xl border border-slate-200 bg-white p-5">

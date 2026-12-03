@@ -281,11 +281,11 @@ class TaskViewSet(viewsets.ModelViewSet):
                         'content_type': 'survey',
                         'content_url': None,
                         'content_data': {
-                            'survey_title': 'Encuesta de seguimiento BoostMe',
+                            'survey_title': 'Encuesta de seguimiento RiseMe',
                             'questions': [
                                 {
                                     'id': 'q1',
-                                    'question': '¿Qué te gustaría ver a continuación en BoostMe?',
+                                    'question': '¿Qué te gustaría ver a continuación en RiseMe?',
                                     'type': 'single_choice',
                                     'options': ['Más videos', 'Más recompensas', 'Más referidos', 'Más metas']
                                 },
@@ -527,7 +527,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 required_seconds = min(duration_seconds, 45)
                 return {
                     'task_type': 'video',
-                    'description': 'Disfruta de un contenido breve e inspirador para avanzar en BoostMe.',
+                    'description': 'Disfruta de un contenido breve e inspirador para avanzar en RiseMe.',
                     'boost_reward': 4.00,
                     'content_type': 'video',
                     'content_url': f'https://www.youtube.com/watch?v={video_id}',
@@ -639,7 +639,7 @@ class TaskViewSet(viewsets.ModelViewSet):
 
             video_task = self.get_youtube_video_task(user, query='BoostMe tutorial') or {
                 'task_type': 'video',
-                'description': 'Sumérgete en un contenido breve y motivador para avanzar en BoostMe.',
+                'description': 'Sumérgete en un contenido breve y motivador para avanzar en RiseMe.',
                 'boost_reward': 4.00,
                 'content_type': 'video',
                 'content_url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -659,7 +659,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'questions': [
                         {
                             'id': 'q1',
-                            'question': '¿Con qué frecuencia usas BoostMe?',
+                            'question': '¿Con qué frecuencia usas RiseMe?',
                             'type': 'single_choice',
                             'options': ['Todos los días', 'Varias veces a la semana', 'Una vez a la semana', 'Menos de una vez a la semana']
                         },
@@ -671,7 +671,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                         },
                         {
                             'id': 'q3',
-                            'question': '¿Qué mejorarías en BoostMe?',
+                            'question': '¿Qué mejorarías en RiseMe?',
                             'type': 'text',
                             'options': []
                         }
@@ -693,7 +693,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             if not self.user_profile_is_complete(user) and (allowed_task_types is None or 'profile' in allowed_task_types):
                 base_tasks.append({
                     'task_type': 'profile',
-                    'description': 'Completa tu perfil para activar tu cuenta en BoostMe.',
+                    'description': 'Completa tu perfil para activar tu cuenta en RiseMe.',
                     'boost_reward': 3.00,
                     'content_type': 'profile',
                     'content_url': 'https://boostme.test/profile',
@@ -814,16 +814,16 @@ class TaskViewSet(viewsets.ModelViewSet):
         surveys = [
             {
                 'task_type': 'survey',
-                'description': 'Responde esta encuesta breve para ayudarnos a mejorar BoostMe.',
+                'description': 'Responde esta encuesta breve para ayudarnos a mejorar RiseMe.',
                 'boost_reward': 6.00,
                 'content_type': 'survey',
                 'content_url': None,
                 'content_data': {
-                    'survey_title': 'Encuesta 01 - BoostMe',
+                    'survey_title': 'Encuesta 01 - RiseMe',
                     'questions': [
-                        {'id': 'q1', 'question': '¿Con qué frecuencia usas BoostMe?', 'type': 'single_choice', 'options': ['Todos los días', 'Varias veces a la semana', 'Una vez a la semana', 'Menos de una vez a la semana']},
-                        {'id': 'q2', 'question': '¿Qué característica de BoostMe valoras más?', 'type': 'single_choice', 'options': ['Tareas', 'Recompensas', 'Referidos', 'Progreso']},
-                        {'id': 'q3', 'question': '¿Qué mejorarías en BoostMe?', 'type': 'text', 'options': []}
+                        {'id': 'q1', 'question': '¿Con qué frecuencia usas RiseMe?', 'type': 'single_choice', 'options': ['Todos los días', 'Varias veces a la semana', 'Una vez a la semana', 'Menos de una vez a la semana']},
+                        {'id': 'q2', 'question': '¿Qué característica de RiseMe valoras más?', 'type': 'single_choice', 'options': ['Tareas', 'Recompensas', 'Referidos', 'Progreso']},
+                        {'id': 'q3', 'question': '¿Qué mejorarías en RiseMe?', 'type': 'text', 'options': []}
                     ]
                 },
                 'action_type': 'survey',
@@ -840,7 +840,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 'content_data': {
                     'survey_title': 'Encuesta 02 - Satisfacción',
                     'questions': [
-                        {'id': 'q1', 'question': '¿Qué tan fácil te resulta usar BoostMe?', 'type': 'single_choice', 'options': ['Muy fácil', 'Fácil', 'Regular', 'Difícil']},
+                        {'id': 'q1', 'question': '¿Qué tan fácil te resulta usar RiseMe?', 'type': 'single_choice', 'options': ['Muy fácil', 'Fácil', 'Regular', 'Difícil']},
                         {'id': 'q2', 'question': '¿Qué contenido te gustaría ver más?', 'type': 'single_choice', 'options': ['Tareas', 'Videos', 'Recompensas', 'Referidos']},
                         {'id': 'q3', 'question': '¿Alguna sugerencia adicional?', 'type': 'text', 'options': []}
                     ]
@@ -859,7 +859,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 'content_data': {
                     'survey_title': 'Encuesta 03 - Feedback',
                     'questions': [
-                        {'id': 'q1', 'question': '¿Qué te motiva a usar BoostMe?', 'type': 'single_choice', 'options': ['Recompensas', 'Progreso', 'Retos', 'Referidos']},
+                        {'id': 'q1', 'question': '¿Qué te motiva a usar RiseMe?', 'type': 'single_choice', 'options': ['Recompensas', 'Progreso', 'Retos', 'Referidos']},
                         {'id': 'q2', 'question': '¿Qué mejorarías primero?', 'type': 'single_choice', 'options': ['Interfaz', 'Tareas', 'Recompensas', 'Soporte']},
                         {'id': 'q3', 'question': 'Describe tu experiencia en una frase.', 'type': 'text', 'options': []}
                     ]
@@ -879,7 +879,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'survey_title': 'Encuesta 04 - Intereses',
                     'questions': [
                         {'id': 'q1', 'question': '¿Qué tipo de contenido prefieres?', 'type': 'single_choice', 'options': ['Videos', 'Tutoriales', 'Retos', 'Recompensas']},
-                        {'id': 'q2', 'question': '¿Qué te gustaría lograr con BoostMe?', 'type': 'single_choice', 'options': ['Ganancias', 'Progreso', 'Métricas', 'Recompensas']},
+                        {'id': 'q2', 'question': '¿Qué te gustaría lograr con RiseMe?', 'type': 'single_choice', 'options': ['Ganancias', 'Progreso', 'Métricas', 'Recompensas']},
                         {'id': 'q3', 'question': '¿Qué te falta hoy?', 'type': 'text', 'options': []}
                     ]
                 },
@@ -899,7 +899,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'questions': [
                         {'id': 'q1', 'question': '¿Qué tan claro te parece el panel?', 'type': 'single_choice', 'options': ['Muy claro', 'Claro', 'Regular', 'Confuso']},
                         {'id': 'q2', 'question': '¿Qué mejora priorizarías?', 'type': 'single_choice', 'options': ['Diseño', 'Rapidez', 'Tareas', 'Soporte']},
-                        {'id': 'q3', 'question': '¿Qué destacarías de BoostMe?', 'type': 'text', 'options': []}
+                        {'id': 'q3', 'question': '¿Qué destacarías de RiseMe?', 'type': 'text', 'options': []}
                     ]
                 },
                 'action_type': 'survey',
@@ -909,7 +909,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             },
             {
                 'task_type': 'survey',
-                'description': 'Ayúdanos a elegir nuevas mejoras para BoostMe.',
+                'description': 'Ayúdanos a elegir nuevas mejoras para RiseMe.',
                 'boost_reward': 6.00,
                 'content_type': 'survey',
                 'content_url': None,
@@ -917,7 +917,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'survey_title': 'Encuesta 06 - Mejoras',
                     'questions': [
                         {'id': 'q1', 'question': '¿Qué te gustaría ver mejorado?', 'type': 'single_choice', 'options': ['Interfaz', 'Recompensas', 'Retos', 'Reportes']},
-                        {'id': 'q2', 'question': '¿Qué haría BoostMe más útil para ti?', 'type': 'single_choice', 'options': ['Más retos', 'Más videos', 'Más recompensas', 'Más métricas']},
+                        {'id': 'q2', 'question': '¿Qué haría RiseMe más útil para ti?', 'type': 'single_choice', 'options': ['Más retos', 'Más videos', 'Más recompensas', 'Más métricas']},
                         {'id': 'q3', 'question': '¿Hay algo que quieras compartir?', 'type': 'text', 'options': []}
                     ]
                 },
@@ -928,14 +928,14 @@ class TaskViewSet(viewsets.ModelViewSet):
             },
             {
                 'task_type': 'survey',
-                'description': 'Comparte tu opinión para mantener BoostMe relevante.',
+                'description': 'Comparte tu opinión para mantener RiseMe relevante.',
                 'boost_reward': 6.00,
                 'content_type': 'survey',
                 'content_url': None,
                 'content_data': {
                     'survey_title': 'Encuesta 07 - Relevancia',
                     'questions': [
-                        {'id': 'q1', 'question': '¿Cuánto te aporta BoostMe?', 'type': 'single_choice', 'options': ['Mucho', 'Algo', 'Poco', 'Nada']},
+                        {'id': 'q1', 'question': '¿Cuánto te aporta RiseMe?', 'type': 'single_choice', 'options': ['Mucho', 'Algo', 'Poco', 'Nada']},
                         {'id': 'q2', 'question': '¿Qué te hace volver?', 'type': 'single_choice', 'options': ['Recompensas', 'Progreso', 'Retos', 'Referidos']},
                         {'id': 'q3', 'question': '¿Qué cambiarías para volver más?', 'type': 'text', 'options': []}
                     ]
@@ -954,7 +954,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 'content_data': {
                     'survey_title': 'Encuesta 08 - Ritmo',
                     'questions': [
-                        {'id': 'q1', 'question': '¿Con qué frecuencia vuelves a BoostMe?', 'type': 'single_choice', 'options': ['Diario', 'Varias veces por semana', 'Semanal', 'Rara vez']},
+                        {'id': 'q1', 'question': '¿Con qué frecuencia vuelves a RiseMe?', 'type': 'single_choice', 'options': ['Diario', 'Varias veces por semana', 'Semanal', 'Rara vez']},
                         {'id': 'q2', 'question': '¿Qué te frena a usarlo más?', 'type': 'single_choice', 'options': ['Tiempo', 'Motivación', 'Interfaz', 'Falta de recompensas']},
                         {'id': 'q3', 'question': '¿Qué te gustaría que cambiara?', 'type': 'text', 'options': []}
                     ]
@@ -992,7 +992,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 'content_data': {
                     'survey_title': 'Encuesta 10 - Cierre',
                     'questions': [
-                        {'id': 'q1', 'question': '¿Qué tan satisfecho estás con BoostMe?', 'type': 'single_choice', 'options': ['Muy satisfecho', 'Satisfecho', 'Neutral', 'Insatisfecho']},
+                        {'id': 'q1', 'question': '¿Qué tan satisfecho estás con RiseMe?', 'type': 'single_choice', 'options': ['Muy satisfecho', 'Satisfecho', 'Neutral', 'Insatisfecho']},
                         {'id': 'q2', 'question': '¿Qué deberíamos mejorar?', 'type': 'single_choice', 'options': ['Nada', 'Tareas', 'Recompensas', 'Soporte']},
                         {'id': 'q3', 'question': '¿Tienes algún mensaje final?', 'type': 'text', 'options': []}
                     ]

@@ -10,7 +10,7 @@ const PrivacyPage = () => {
         <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Política de privacidad</p>
         <h1 style={{ margin: '8px 0 12px', fontSize: '2rem', color: '#0f172a' }}>Protección y tratamiento de tus datos personales</h1>
         <p style={{ margin: '0 0 18px', lineHeight: 1.7, color: '#4b5563' }}>
-          En BoostMe nos comprometemos a proteger la privacidad de los usuarios que acceden a nuestra plataforma. Esta política describe cómo recopilamos, usamos, almacenamos y protegemos la información personal que proporcionas al registrarte o utilizar nuestros servicios.
+          En RiseMe nos comprometemos a proteger la privacidad de los usuarios que acceden a nuestra plataforma. Esta política describe cómo recopilamos, usamos, almacenamos y protegemos la información personal que proporcionas al registrarte o utilizar nuestros servicios.
         </p>
 
         <div style={{ marginTop: '16px' }}>

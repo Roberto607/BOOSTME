@@ -80,7 +80,7 @@ const Dashboard = () => {
   const progressPercent = Math.min(100, Math.round(((userBalance.earned + userBalance.purchased) / Math.max(1, userBalance.weeklyLimit * 2)) * 100));
   const streakValue = user?.user_plan?.plan_name ? 4 : 2;
   const recommendedActions = [
-    { title: 'Completa una tarea', description: 'Sigue acumulando BOOST', action: () => navigate('/dashboard/tasks') },
+    { title: 'Completa una tarea', description: 'Sigue acumulando Rise', action: () => navigate('/dashboard/tasks') },
     { title: 'Reclama un bono', description: 'Activa recompensas disponibles', action: () => navigate('/dashboard/bonuses') },
     { title: 'Invita a un amigo', description: 'Gana más por referidos', action: () => navigate('/dashboard/referidos') }
   ];
@@ -371,7 +371,7 @@ const Dashboard = () => {
               <div className="dashboard-balance-card w-full rounded-3xl bg-gradient-to-br from-[var(--brand-700)] to-[var(--brand-900)] p-4 shadow-xl sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="text-sm text-slate-100/80 sm:text-base">Saldo Total BOOST</p>
+                    <p className="text-sm text-slate-100/80 sm:text-base">Saldo Total Rise</p>
                     <p className="text-3xl font-bold text-white sm:text-4xl">
                       {userBalance.purchased + userBalance.earned}
                     </p>
@@ -380,11 +380,11 @@ const Dashboard = () => {
                 </div>
                 <div className="mt-4 flex flex-wrap justify-between gap-4">
                   <div>
-                    <p className="text-xs text-gray-500 sm:text-sm">BOOST Comprados</p>
+                    <p className="text-xs text-gray-500 sm:text-sm">Rise Comprado</p>
                     <p className="font-semibold text-gray-800">{userBalance.purchased}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-gray-500 sm:text-sm">BOOST Ganados</p>
+                    <p className="text-xs text-gray-500 sm:text-sm">Rise Ganado</p>
                     <p className="font-semibold text-gray-800">{userBalance.earned}</p>
                   </div>
                 </div>
@@ -392,12 +392,12 @@ const Dashboard = () => {
                 <div className="mt-4 text-center sm:text-left">
                   <p className="text-sm sm:text-base">{canWithdrawNow ? 'Retiro disponible ahora' : 'Próximo retiro disponible'}</p>
                   <p className="text-base font-semibold text-slate-800 sm:text-lg">{userBalance.nextWithdrawalDate}</p>
-                  <p className="text-sm sm:text-base">{userBalance.currentWeekWithdrawn} / {userBalance.weeklyLimit} BOOST</p>
+                  <p className="text-sm sm:text-base">{userBalance.currentWeekWithdrawn} / {userBalance.weeklyLimit} Rise</p>
                   <button
                     className="mt-3 w-full max-w-56 rounded-lg bg-[var(--brand-900)] px-4 py-2 text-white transition-all duration-200 hover:bg-[#111c33] sm:w-3/5"
                     onClick={(e) => { console.log('Retirar button clicked'); handleGoToWithdraw(); }}
                   >
-                    Retirar BOOST
+                    Retirar Rise
                   </button>
                   <p className="mt-2 text-xs text-gray-500">Saldo en wallet: {userBalance.wallet.toFixed(2)} USDT</p>
                 </div>
@@ -424,7 +424,7 @@ const Dashboard = () => {
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-gray-600">Límite de retiro</span>
-                    <span className="font-semibold text-slate-900">{userPlan.weeklyLimit} BOOST/semana</span>
+                    <span className="font-semibold text-slate-900">{userPlan.weeklyLimit} Rise/semana</span>
                   </div>
                 </div>
               </div>
@@ -448,7 +448,7 @@ const Dashboard = () => {
                       <span>Progreso semanal</span>
                     </div>
                     <p className="text-2xl font-bold text-slate-900">{progressPercent}%</p>
-                    <p className="text-sm text-slate-500">Meta de BOOST acumulado</p>
+                    <p className="text-sm text-slate-500">Meta de Rise acumulado</p>
                   </div>
                   <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
                     <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-[var(--brand-900)]">

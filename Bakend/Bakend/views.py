@@ -8,7 +8,7 @@ def home(request):
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>BoostMe API</title>
+        <title>RiseMe API</title>
         <style>
             body {
                 font-family: Arial, sans-serif;
@@ -76,7 +76,7 @@ def home(request):
     <body>
         <div class="card">
             <div class="badge">Online</div>
-            <h1>BoostMe API</h1>
+            <h1>RiseMe API</h1>
             <p>The backend is running and ready to serve requests.</p>
             <p style="margin-top: 20px;"><a href="/admin/" style="display: inline-block; background: #2563eb; color: white; padding: 12px 20px; border-radius: 999px; text-decoration: none; font-weight: bold;">Go to admin login</a></p>
             <div class="grid">
@@ -101,7 +101,7 @@ def custom_not_found(request, exception=None):
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>404 · BoostMe API</title>
+        <title>404 · RiseMe API</title>
         <style>
             body {
                 font-family: Arial, sans-serif;
@@ -128,7 +128,7 @@ def custom_not_found(request, exception=None):
         <div class="card">
             <h1>404 · Endpoint not found</h1>
             <p>The route you requested does not exist.</p>
-            <p><a href="/">Go back to the BoostMe API home</a></p>
+            <p><a href="/">Go back to the RiseMe API home</a></p>
         </div>
     </body>
     </html>

@@ -173,6 +173,38 @@ const Bonuses = () => {
     setIsLoading(false);
   };
 
+  const selectBonus = async (bonus) => {
+    if (!isAuthenticated || !user) {
+      navigate('/login', { state: { from: '/bonuses' } });
+      return;
+    }
+
+    setError('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+
+      const response = await fetch(`${BONUSES_API_BASE_URL}/user-bonuses/select_bonus/`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ bonus_id: bonus.id })
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'No se pudo registrar la selección del bono.');
+      }
+
+      setSelectedBonus(bonus);
+    } catch (selectionError) {
+      console.error('Error registering bonus selection:', selectionError);
+      setError(selectionError.message || 'No se pudo registrar la selección del bono.');
+    }
+  };
+
   if (!showBonuses) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center">
@@ -190,7 +222,7 @@ const Bonuses = () => {
           ¡Bonos Especiales!
         </h1>
         <p className="text-gray-500">
-          Completa retos y gana BOOST extra
+          Completa retos y gana Rise extra
         </p>
 
         {!isAuthenticated && (
@@ -222,6 +254,10 @@ const Bonuses = () => {
         )}
       </div>
 
+      {error && !selectedBonus && (
+        <p className="rounded-xl bg-red-50 px-4 py-3 text-center text-sm text-red-700">{error}</p>
+      )}
+
       {/* BONOS */}
       {showBonuses && !selectedBonus && (
         <div>
@@ -233,13 +269,7 @@ const Bonuses = () => {
             {bonuses.map((bonus) => (
               <div
                 key={bonus.id}
-                onClick={() => {
-                  if (!isAuthenticated || !user) {
-                    navigate('/login', { state: { from: '/bonuses' } });
-                    return;
-                  }
-                  setSelectedBonus(bonus);
-                }}
+                onClick={() => selectBonus(bonus)}
                 className="catalog-card relative bg-white rounded-2xl p-6 shadow hover:-translate-y-1 hover:shadow-lg transition cursor-pointer border border-slate-200"
               >
                 <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -260,7 +290,7 @@ const Bonuses = () => {
 
                 <h3 className="text-lg font-bold mb-2">{bonus.name}</h3>
                 <p className="text-2xl font-bold text-[var(--brand-700)] mb-4">
-                  +{bonus.value} BOOST
+                  +{bonus.value} Rise
                 </p>
 
                 <p className="text-gray-600 mb-4">{bonus.description}</p>

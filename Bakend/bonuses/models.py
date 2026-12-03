@@ -17,7 +17,7 @@ class BonusType(models.Model):
     name = models.CharField(max_length=50)
     description = models.TextField()
     bonus_type = models.CharField(max_length=20, choices=BONUS_TYPES)
-    value = models.DecimalField(max_digits=10, decimal_places=2)  # Cantidad de BOOST
+    value = models.DecimalField(max_digits=10, decimal_places=2)  # Cantidad de Rise
     requirement_value = models.IntegerField()  # Valor requerido para obtener el bono
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

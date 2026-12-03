@@ -62,12 +62,12 @@ const Withdraw = () => {
 
     const amount = Number(boostAmount);
     if (!amount || amount <= 0) {
-      setError('Ingresa un monto válido mayor a 0 BOOST.');
+      setError('Ingresa un monto válido mayor a 0 Rise.');
       return;
     }
 
     if (amount > availableBoost) {
-      setError('Solo puedes retirar BOOST ganados por tareas.');
+      setError('Solo puedes retirar Rise ganado por tareas.');
       return;
     }
 
@@ -104,8 +104,8 @@ const Withdraw = () => {
         <div className="withdraw-heading mb-6 rounded-[2rem] px-6 py-5 sm:px-10">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold md:text-3xl">Retiro de BOOST</h1>
-              <p className="mt-2 text-sm text-slate-500">100 BOOST = 1 USDT</p>
+              <h1 className="text-2xl font-bold md:text-3xl">Retiro de Rise</h1>
+              <p className="mt-2 text-sm text-slate-500">100 Rise = 1 USDT</p>
             </div>
             <button
             className="withdraw-close rounded-full p-3 transition"
@@ -130,23 +130,23 @@ const Withdraw = () => {
 
           <div className="grid gap-4 py-6 sm:grid-cols-3">
             <div className="withdraw-stat rounded-3xl p-4">
-              <p className="text-sm text-slate-500">BOOST Ganados</p>
+              <p className="text-sm text-slate-500">Rise Ganado</p>
               <p className="mt-2 text-xl font-semibold text-slate-950">{availableBoost}</p>
             </div>
             <div className="withdraw-stat rounded-3xl p-4">
               <p className="text-sm text-slate-500">Retirado esta semana</p>
-              <p className="mt-2 text-xl font-semibold text-slate-950">{currentWeekWithdrawn} / {weeklyLimit} BOOST</p>
+              <p className="mt-2 text-xl font-semibold text-slate-950">{currentWeekWithdrawn} / {weeklyLimit} Rise</p>
             </div>
             <div className="withdraw-stat rounded-3xl p-4">
               <p className="text-sm text-slate-500">Límite restante</p>
-              <p className="mt-2 text-xl font-semibold text-slate-950">{remainingToLimit} BOOST</p>
+              <p className="mt-2 text-xl font-semibold text-slate-950">{remainingToLimit} Rise</p>
             </div>
           </div>
 
           {!canWithdraw && (
             <div className="withdraw-warning rounded-3xl p-4">
               <p className="text-sm">
-                No puedes retirar ahora. Asegúrate de tener BOOST ganados por tareas y no haber alcanzado el límite semanal.
+                No puedes retirar ahora. Asegúrate de tener Rise ganado por tareas y no haber alcanzado el límite semanal.
               </p>
             </div>
           )}
@@ -184,7 +184,7 @@ const Withdraw = () => {
             </label>
 
             <label className="block text-sm font-semibold text-slate-700">
-              BOOST a retirar
+              Rise a retirar
               <input
                 type="number"
                 min="1"
@@ -198,7 +198,7 @@ const Withdraw = () => {
                 onBlur={(e) => {
                   const v = Number(e.target.value) || 0;
                   if (v > maxWithdrawAllowed) {
-                    setError(`El máximo disponible para retirar ahora es ${maxWithdrawAllowed} BOOST.`);
+                    setError(`El máximo disponible para retirar ahora es ${maxWithdrawAllowed} Rise.`);
                     setBoostAmount(String(maxWithdrawAllowed));
                   }
                 }}
@@ -209,8 +209,8 @@ const Withdraw = () => {
             </label>
 
             <div className="space-y-1 text-sm text-slate-500">
-              <p>Disponible: {availableBoost} BOOST ({(Number(boostAmount) / 100 || 0).toFixed(2)} USDT)</p>
-              <p>Máximo retirable ahora: {maxWithdrawAllowed} BOOST</p>
+              <p>Disponible: {availableBoost} Rise ({(Number(boostAmount) / 100 || 0).toFixed(2)} USDT)</p>
+              <p>Máximo retirable ahora: {maxWithdrawAllowed} Rise</p>
             </div>
 
             {error && (<p className="withdraw-warning rounded-3xl px-4 py-3 text-sm">{error}</p>)}

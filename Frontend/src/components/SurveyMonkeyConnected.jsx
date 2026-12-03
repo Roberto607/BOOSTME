@@ -17,7 +17,7 @@ const SurveyMonkeyConnected = () => {
         case 'missing_credentials':
           return 'Faltan credenciales de SurveyMonkey en el backend.';
         case 'user_not_found':
-          return 'No se pudo identificar al usuario de BoostMe.';
+          return 'No se pudo identificar al usuario de RiseMe.';
         case 'token_exchange_failed':
           return 'No se pudo intercambiar el código por token.';
         case 'token_validation_failed':
