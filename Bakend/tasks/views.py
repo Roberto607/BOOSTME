@@ -797,7 +797,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             raise RuntimeError(f'El plan {user_plan.plan_name} no tiene tipos de tareas válidos configurados.')
 
         video_count = self.get_plan_video_quota(plan_definition, quota, configured_types)
-        image_count = min(1, max(0, quota - video_count)) if 'like' in configured_types else 0
+        image_count = max(0, quota - video_count) if 'like' in configured_types else 0
         video_tasks = []
         if video_count:
             youtube_candidates = self.get_youtube_video_tasks(user, video_count)

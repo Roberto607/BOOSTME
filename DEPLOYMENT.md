@@ -19,8 +19,9 @@ Las tareas de video pueden usar `YOUTUBE_API_KEY` (YouTube Data API v3) y las
 tareas de video e imagen usan `PIXABAY_API_KEY` (Pixabay). Agrégalas
 manualmente en **Environment** del servicio `riseme-backend`; sus valores no
 se sincronizan desde `render.yaml`. Cuando Pixabay está disponible, los planes
-incluyen una tarea diaria de imagen dentro de la cuota existente. Sin claves
-disponibles se mostrarán tareas internas en lugar de contenido de Pixabay.
+usan imágenes para llenar los espacios que quedan después de sus videos, sin
+cambiar la cantidad de videos ni la cuota diaria. Si faltan imágenes, esos
+espacios se completan con las tareas internas configuradas para el plan.
 
 Después del despliegue, configura correo y cualquier credencial blockchain
 necesaria en las variables de entorno del servicio `riseme-backend`. Para

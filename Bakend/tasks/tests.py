@@ -125,7 +125,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(len(next_day_response.json()['tasks']), 8)
         self.assertEqual(get_videos.call_count, 2)
 
-    def test_paid_plan_mixes_youtube_and_pixabay_videos_within_its_quota(self):
+    def test_paid_plan_keeps_video_quota_and_fills_other_slots_with_pixabay_images(self):
         self.user.plan_name = 'Pro'
         self.user.save(update_fields=['plan_name'])
         user_plan = self.user.user_plan
@@ -165,23 +165,26 @@ class TaskFlowTests(TestCase):
             }
             for index in range(2)
         ]
-        pixabay_image = {
-            'task_type': 'like',
-            'description': 'Dale me encanta a esta imagen.',
-            'boost_reward': 2,
-            'content_type': 'image',
-            'content_url': 'https://pixabay.com/get/sample_640.jpg',
-            'content_data': {
-                'platform': 'Pixabay',
-                'media_type': 'image',
-                'image_id': 'image-1',
-                'title': 'Imagen de prueba',
-                'author': 'creator',
-                'source_url': 'https://pixabay.com/photos/sample-1/',
-                'image_url': 'https://pixabay.com/get/sample_640.jpg',
-            },
-            'action_type': 'like',
-        }
+        pixabay_images = [
+            {
+                'task_type': 'like',
+                'description': 'Dale me encanta a esta imagen.',
+                'boost_reward': 2,
+                'content_type': 'image',
+                'content_url': f'https://pixabay.com/get/sample_{index}_640.jpg',
+                'content_data': {
+                    'platform': 'Pixabay',
+                    'media_type': 'image',
+                    'image_id': f'image-{index}',
+                    'title': f'Imagen de prueba {index}',
+                    'author': 'creator',
+                    'source_url': f'https://pixabay.com/photos/sample-{index}/',
+                    'image_url': f'https://pixabay.com/get/sample_{index}_640.jpg',
+                },
+                'action_type': 'like',
+            }
+            for index in range(3)
+        ]
 
         with patch.object(
             TaskViewSet,
@@ -194,7 +197,7 @@ class TaskFlowTests(TestCase):
         ) as get_pixabay, patch.object(
             TaskViewSet,
             'get_pixabay_image_tasks',
-            return_value=[pixabay_image],
+            return_value=pixabay_images,
         ) as get_pixabay_images:
             response = self.client.get('/api/tasks/tasks/daily_tasks/')
 
@@ -210,8 +213,8 @@ class TaskFlowTests(TestCase):
         ]
         self.assertEqual(len(tasks), 8)
         self.assertEqual(len(videos), 5)
-        self.assertEqual(len(images), 1)
-        self.assertEqual(images[0]['content_data']['media_type'], 'image')
+        self.assertEqual(len(images), 3)
+        self.assertTrue(all(image['content_data']['media_type'] == 'image' for image in images))
         self.assertEqual(
             {task['content_data']['platform'] for task in videos},
             {'YouTube', 'Pixabay'},
@@ -223,7 +226,7 @@ class TaskFlowTests(TestCase):
         get_youtube.assert_called_once_with(self.user, 5)
         self.assertEqual(get_pixabay.call_args.args[1], 5)
         self.assertEqual(get_pixabay.call_count, 1)
-        self.assertEqual(get_pixabay_images.call_args.args[1], 1)
+        self.assertEqual(get_pixabay_images.call_args.args[1], 3)
         self.assertEqual(get_pixabay_images.call_count, 1)
 
     @override_settings(PIXABAY_API_KEY='test-pixabay-key')
