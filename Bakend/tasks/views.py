@@ -18,9 +18,12 @@ import json
 from urllib import parse
 from urllib import error as urllib_error
 import urllib.request as urllib_request
+from referrals.models import ReferralSystem
 
 logger = logging.getLogger(__name__)
 VIDEO_REQUIRED_SECONDS = 20
+REFERRAL_GOAL_COUNT = 10
+REFERRAL_GOAL_MARKER = 'invite_10'
 PIXABAY_VIDEO_SEARCH_TERMS = ('nature', 'animals', 'travel', 'education', 'technology')
 PIXABAY_IMAGE_SEARCH_TERMS = ('nature', 'animals', 'travel', 'food', 'art')
 
@@ -31,6 +34,91 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Task.objects.filter(user=self.request.user, status='pending')
+
+    def get_user_referral_count(self, user):
+        return ReferralSystem.objects.filter(referred_by=user).count()
+
+    @transaction.atomic
+    def sync_referral_goal_task(self, user):
+        completed_goal = Task.objects.filter(
+            user=user,
+            task_type='referral',
+            status='completed',
+            content_data__referral_goal=REFERRAL_GOAL_MARKER,
+        ).exists()
+        pending_referral_tasks = Task.objects.select_for_update().filter(
+            user=user,
+            task_type='referral',
+            status='pending',
+        )
+        if completed_goal:
+            pending_referral_tasks.delete()
+            return None
+
+        task = pending_referral_tasks.filter(
+            content_data__referral_goal=REFERRAL_GOAL_MARKER,
+        ).first() or pending_referral_tasks.order_by('-created_at').first()
+        if not task:
+            return None
+
+        pending_referral_tasks.exclude(pk=task.pk).delete()
+        referral_count = self.get_user_referral_count(user)
+        content_data = task.content_data if isinstance(task.content_data, dict) else {}
+        content_data = {
+            **content_data,
+            'title': f'Invita a {REFERRAL_GOAL_COUNT} referidos',
+            'referral_goal': REFERRAL_GOAL_MARKER,
+            'required_referrals': REFERRAL_GOAL_COUNT,
+            'current_referrals': referral_count,
+        }
+        task.description = (
+            f'Invita a {REFERRAL_GOAL_COUNT} personas usando tu enlace de referidos.'
+        )
+        task.content_data = content_data
+        task.expires_at = None
+        task.save(update_fields=['description', 'content_data', 'expires_at'])
+
+        if referral_count >= REFERRAL_GOAL_COUNT:
+            task.complete_task()
+            return None
+
+        return task
+
+    def get_referral_goal_task_for_plan(self, user, configured_types):
+        existing_task = self.sync_referral_goal_task(user)
+        if existing_task:
+            return existing_task
+
+        already_completed = Task.objects.filter(
+            user=user,
+            task_type='referral',
+            status='completed',
+            content_data__referral_goal=REFERRAL_GOAL_MARKER,
+        ).exists()
+        referral_count = self.get_user_referral_count(user)
+        if (
+            'referral' not in configured_types
+            or already_completed
+            or referral_count >= REFERRAL_GOAL_COUNT
+        ):
+            return None
+
+        return {
+            'task_type': 'referral',
+            'description': (
+                f'Invita a {REFERRAL_GOAL_COUNT} personas usando tu enlace de referidos.'
+            ),
+            'boost_reward': 8.00,
+            'content_type': 'text',
+            'content_data': {
+                'title': f'Invita a {REFERRAL_GOAL_COUNT} referidos',
+                'referral_goal': REFERRAL_GOAL_MARKER,
+                'required_referrals': REFERRAL_GOAL_COUNT,
+                'current_referrals': referral_count,
+            },
+            'action_type': 'referral',
+            'persistent': True,
+        }
 
     def save_survey_preferences(self, user, survey_responses):
         preferred_task_types = []
@@ -200,10 +288,22 @@ class TaskViewSet(viewsets.ModelViewSet):
         ]
 
     @action(detail=True, methods=['post'])
+    @transaction.atomic
     def complete(self, request, pk=None):
         """Marca una tarea como completada."""
         try:
             task = self.get_object()
+            if task.task_type == 'referral':
+                task = Task.objects.select_for_update().get(
+                    pk=task.pk,
+                    user=request.user,
+                )
+                if task.status != 'pending':
+                    return Response(
+                        {'error': 'La tarea ya fue completada.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
             watched_seconds = None
             if task.task_type == 'video':
                 watched_seconds = request.data.get('watched_seconds')
@@ -227,12 +327,13 @@ class TaskViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_400_BAD_REQUEST
                     )
             elif task.task_type in ['referral', 'social']:
-                required_referrals = 5
-                if isinstance(task.content_data, dict):
+                required_referrals = (
+                    REFERRAL_GOAL_COUNT if task.task_type == 'referral' else 5
+                )
+                if task.task_type == 'social' and isinstance(task.content_data, dict):
                     required_referrals = task.content_data.get('required_referrals', required_referrals)
 
-                referral_system = getattr(request.user, 'referral_system', None)
-                current_referrals = getattr(referral_system, 'referral_count', 0) if referral_system else 0
+                current_referrals = self.get_user_referral_count(request.user)
                 if current_referrals < required_referrals:
                     return Response(
                         {
@@ -295,6 +396,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 user=request.user,
                 expires_at__lt=timezone.now()
             ).delete()
+            self.sync_referral_goal_task(request.user)
 
             if self.user_profile_is_complete(request.user):
                 Task.objects.filter(
@@ -305,11 +407,41 @@ class TaskViewSet(viewsets.ModelViewSet):
 
             today = timezone.localdate()
             should_generate_tasks = user_plan.daily_tasks_generated_on != today
-            if (
+            free_tasks_disabled = (
                 user_plan.plan_name == 'Free'
                 and os.getenv('DISABLE_AUTO_TASKS', '0').lower() in ('1', 'true', 'yes')
-            ):
+            )
+            if free_tasks_disabled:
                 should_generate_tasks = False
+            elif not should_generate_tasks:
+                plan_definition = PlanDefinition.objects.filter(
+                    name=user_plan.plan_name,
+                    is_active=True,
+                ).first()
+                configured_types = [
+                    line.strip()
+                    for line in (plan_definition.task_types or '').splitlines()
+                    if line.strip()
+                ] if plan_definition else []
+                pending_goal_exists = Task.objects.filter(
+                    user=request.user,
+                    task_type='referral',
+                    status='pending',
+                    content_data__referral_goal=REFERRAL_GOAL_MARKER,
+                ).exists()
+                completed_goal_exists = Task.objects.filter(
+                    user=request.user,
+                    task_type='referral',
+                    status='completed',
+                    content_data__referral_goal=REFERRAL_GOAL_MARKER,
+                ).exists()
+                if (
+                    'referral' in configured_types
+                    and not pending_goal_exists
+                    and not completed_goal_exists
+                    and self.get_user_referral_count(request.user) < REFERRAL_GOAL_COUNT
+                ):
+                    should_generate_tasks = True
 
             if should_generate_tasks:
                 generated_tasks = self.generate_plan_daily_tasks(request.user, user_plan)
@@ -797,7 +929,13 @@ class TaskViewSet(viewsets.ModelViewSet):
             raise RuntimeError(f'El plan {user_plan.plan_name} no tiene tipos de tareas válidos configurados.')
 
         video_count = self.get_plan_video_quota(plan_definition, quota, configured_types)
-        image_count = max(0, quota - video_count) if 'like' in configured_types else 0
+        referral_task = self.get_referral_goal_task_for_plan(user, configured_types)
+        referral_task_count = int(referral_task is not None)
+        image_count = (
+            max(0, quota - video_count - referral_task_count)
+            if 'like' in configured_types
+            else 0
+        )
         video_tasks = []
         if video_count:
             youtube_candidates = self.get_youtube_video_tasks(user, video_count)
@@ -842,7 +980,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 user,
                 image_count,
                 random.choice(PIXABAY_IMAGE_SEARCH_TERMS),
-            )
+            )[:image_count]
 
         if len(video_tasks) < video_count:
             logger.warning(
@@ -855,12 +993,14 @@ class TaskViewSet(viewsets.ModelViewSet):
 
         non_video_types = [
             task_type for task_type in configured_types
-            if task_type not in ('video', 'like')
+            if task_type not in ('video', 'like', 'referral')
         ]
         if self.user_profile_is_complete(user):
             non_video_types = [task_type for task_type in non_video_types if task_type != 'profile']
 
-        remaining_count = quota - len(video_tasks) - len(image_tasks)
+        remaining_count = (
+            quota - len(video_tasks) - len(image_tasks) - referral_task_count
+        )
         if remaining_count and not non_video_types:
             raise RuntimeError(
                 f'El plan {user_plan.plan_name} no tiene tareas internas para completar la cuota diaria.'
@@ -881,12 +1021,13 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'action_type': 'survey',
                 }
             elif task_type in ('referral', 'social'):
+                required_referrals = REFERRAL_GOAL_COUNT if task_type == 'referral' else 5
                 task_data = {
                     'task_type': task_type,
-                    'description': 'Invita a 5 personas con tu enlace de referidos.',
+                    'description': f'Invita a {required_referrals} personas con tu enlace de referidos.',
                     'boost_reward': 8.00,
                     'content_type': 'text',
-                    'content_data': {'required_referrals': 5},
+                    'content_data': {'required_referrals': required_referrals},
                     'action_type': task_type,
                 }
             elif task_type == 'review':
@@ -928,10 +1069,14 @@ class TaskViewSet(viewsets.ModelViewSet):
             non_video_tasks.append(task_data)
 
         daily_task_data = video_tasks + image_tasks + non_video_tasks
+        if isinstance(referral_task, dict):
+            daily_task_data.append(referral_task)
         random.shuffle(daily_task_data)
         expires_at = timezone.now() + timezone.timedelta(days=1)
         with transaction.atomic():
             created_tasks = []
+            if isinstance(referral_task, Task):
+                created_tasks.append(referral_task)
             for task_data in daily_task_data:
                 content_data = task_data.get('content_data') or {}
                 if task_data['task_type'] == 'video':
@@ -948,7 +1093,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     action_url=task_data.get('action_url', task_data.get('content_url')),
                     simulated_action=task_data.get('simulated_action', task_data['task_type']),
                     simulated_content=task_data.get('simulated_content', ''),
-                    expires_at=expires_at,
+                    expires_at=None if task_data.get('persistent') else expires_at,
                 ))
             return created_tasks
 
@@ -1127,11 +1272,11 @@ class TaskViewSet(viewsets.ModelViewSet):
             candidate_tasks = [
                 {
                     'task_type': 'referral',
-                    'description': 'Invita a 5 personas con tu enlace de referidos y gana 8 Boost cuando lo completes.',
+                    'description': 'Invita a 10 personas con tu enlace de referidos y gana 8 Boost cuando lo completes.',
                     'boost_reward': 8.00,
                     'content_type': 'text',
                     'content_url': None,
-                    'content_data': {'required_referrals': 5},
+                    'content_data': {'required_referrals': REFERRAL_GOAL_COUNT},
                     'simulated_action': 'referral',
                     'simulated_content': 'Comparte tu enlace de referido con tus amigos y gana Boost.'
                 },

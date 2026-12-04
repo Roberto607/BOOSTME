@@ -290,6 +290,13 @@ const TasksList = () => {
         const isScheduledSurvey = task.task_type === 'survey' && task.content_data?.available_at;
         const isAvailable = !isScheduledSurvey || new Date(task.content_data.available_at) <= new Date();
         const isPendingSurvey = task.task_type === 'survey' && !isAvailable;
+        const isReferralGoal = task.task_type === 'referral' && task.content_data?.referral_goal === 'invite_10';
+        const requiredReferrals = isReferralGoal
+          ? Number(task.content_data?.required_referrals || 10)
+          : 1;
+        const currentReferrals = isReferralGoal
+          ? Number(task.content_data?.current_referrals || 0)
+          : 0;
 
         const taskUrl = task.task_type === 'profile' ? null : task.content_url || task.action_url || null;
         return {
@@ -301,8 +308,12 @@ const TasksList = () => {
           reward: Number(task.boost_reward || 0),
           icon: Icon,
           status: task.status === 'completed' ? 'completed' : isPendingSurvey ? 'locked' : 'available',
-          progress: task.status === 'completed' ? 1 : 0,
-          maxProgress: 1,
+          progress: task.status === 'completed'
+            ? requiredReferrals
+            : isReferralGoal
+              ? Math.min(currentReferrals, requiredReferrals)
+              : 0,
+          maxProgress: isReferralGoal ? requiredReferrals : 1,
           provider: task.provider || task.content_data?.platform || 'RiseMe',
           payoutType: task.payoutType || 'Rise demo',
           url: taskUrl,
@@ -374,7 +385,10 @@ const TasksList = () => {
     if (!user) return;
 
     const hasLockedSurvey = tasks.some((task) => task.taskType === 'survey' && task.status === 'locked');
-    if (!hasLockedSurvey) return;
+    const hasReferralGoal = tasks.some(
+      (task) => task.taskType === 'referral' && task.contentData?.referral_goal === 'invite_10'
+    );
+    if (!hasLockedSurvey && !hasReferralGoal) return;
 
     const intervalId = window.setInterval(() => {
       loadTasks();
@@ -877,7 +891,11 @@ const TasksList = () => {
                               style={{ width: `${(task.progress / task.maxProgress) * 100}%` }}
                             />
                           </div>
-                          <p className="mt-2 text-right text-xs font-medium text-slate-500">{task.progress}/{task.maxProgress}</p>
+                          <p className="mt-2 text-right text-xs font-medium text-slate-500">
+                            {task.taskType === 'referral'
+                              ? `${task.progress}/${task.maxProgress} referidos`
+                              : `${task.progress}/${task.maxProgress}`}
+                          </p>
                         </div>
                       )}
                     </div>

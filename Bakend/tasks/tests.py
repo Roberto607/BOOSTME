@@ -5,6 +5,7 @@ from users.models import UserPlan
 from tasks.models import PixabayImageCache, PixabayVideoCache, Task
 from tasks.views import TaskViewSet
 from plan.models import PlanDefinition
+from referrals.models import ReferralSystem
 from django.utils import timezone
 from unittest.mock import patch
 
@@ -211,9 +212,15 @@ class TaskFlowTests(TestCase):
             task for task in tasks
             if task['task_type'] == 'like'
         ]
+        referral_tasks = [
+            task for task in tasks
+            if task['task_type'] == 'referral'
+        ]
         self.assertEqual(len(tasks), 8)
         self.assertEqual(len(videos), 5)
-        self.assertEqual(len(images), 3)
+        self.assertEqual(len(images), 2)
+        self.assertEqual(len(referral_tasks), 1)
+        self.assertEqual(referral_tasks[0]['content_data']['required_referrals'], 10)
         self.assertTrue(all(image['content_data']['media_type'] == 'image' for image in images))
         self.assertEqual(
             {task['content_data']['platform'] for task in videos},
@@ -226,8 +233,125 @@ class TaskFlowTests(TestCase):
         get_youtube.assert_called_once_with(self.user, 5)
         self.assertEqual(get_pixabay.call_args.args[1], 5)
         self.assertEqual(get_pixabay.call_count, 1)
-        self.assertEqual(get_pixabay_images.call_args.args[1], 3)
+        self.assertEqual(get_pixabay_images.call_args.args[1], 2)
         self.assertEqual(get_pixabay_images.call_count, 1)
+
+    def test_referral_goal_persists_updates_progress_and_rewards_only_at_ten(self):
+        self.user.plan_name = 'Free'
+        self.user.save(update_fields=['plan_name'])
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Free'
+        user_plan.daily_tasks = 3
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = None
+        user_plan.save()
+        PlanDefinition.objects.filter(name='Free').update(
+            task_types='referral\ndashboard',
+            features='3 tareas diarias',
+        )
+
+        def add_referrals(start, count):
+            for index in range(start, start + count):
+                referred_user = User.objects.create_user(
+                    username=f'referred-{index}',
+                    email=f'referred-{index}@example.com',
+                    password='Testpass123!',
+                )
+                ReferralSystem.objects.create(
+                    user=referred_user,
+                    referred_by=self.user,
+                )
+
+        add_referrals(0, 4)
+        first_response = self.client.get('/api/tasks/tasks/daily_tasks/')
+        self.assertEqual(first_response.status_code, 200)
+        first_referral_task = next(
+            task for task in first_response.json()['tasks']
+            if task['task_type'] == 'referral'
+        )
+        referral_task_id = first_referral_task['id']
+        self.assertEqual(first_referral_task['title'], 'Invita a 10 referidos')
+        self.assertEqual(first_referral_task['content_data']['current_referrals'], 4)
+        self.assertIsNone(Task.objects.get(pk=referral_task_id).expires_at)
+
+        incomplete_response = self.client.post(
+            f'/api/tasks/tasks/{referral_task_id}/complete/'
+        )
+        self.assertEqual(incomplete_response.status_code, 400)
+        self.assertIn('10 referidos', incomplete_response.json()['error'])
+
+        add_referrals(4, 5)
+        user_plan.refresh_from_db()
+        user_plan.daily_tasks_generated_on = timezone.localdate() - timezone.timedelta(days=1)
+        user_plan.save(update_fields=['daily_tasks_generated_on'])
+        second_response = self.client.get('/api/tasks/tasks/daily_tasks/')
+        second_referral_task = next(
+            task for task in second_response.json()['tasks']
+            if task['task_type'] == 'referral'
+        )
+        self.assertEqual(second_referral_task['id'], referral_task_id)
+        self.assertEqual(second_referral_task['content_data']['current_referrals'], 9)
+
+        add_referrals(9, 1)
+        completed_response = self.client.get('/api/tasks/tasks/daily_tasks/')
+        self.assertEqual(completed_response.status_code, 200)
+        self.assertFalse(any(
+            task['task_type'] == 'referral'
+            for task in completed_response.json()['tasks']
+        ))
+        self.user.refresh_from_db()
+        referral_task = Task.objects.get(pk=referral_task_id)
+        self.assertEqual(referral_task.status, 'completed')
+        self.assertEqual(float(self.user.boost_balance), 8.00)
+        self.assertEqual(float(self.user.earned_boost), 8.00)
+
+        user_plan.refresh_from_db()
+        user_plan.daily_tasks_generated_on = timezone.localdate() - timezone.timedelta(days=1)
+        user_plan.save(update_fields=['daily_tasks_generated_on'])
+        next_day_response = self.client.get('/api/tasks/tasks/daily_tasks/')
+        self.assertEqual(next_day_response.status_code, 200)
+        self.assertFalse(any(
+            task['task_type'] == 'referral'
+            for task in next_day_response.json()['tasks']
+        ))
+        self.user.refresh_from_db()
+        self.assertEqual(float(self.user.boost_balance), 8.00)
+
+    def test_referral_goal_is_added_when_today_tasks_were_generated_without_it(self):
+        self.user.plan_name = 'Pro'
+        self.user.save(update_fields=['plan_name'])
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Pro'
+        user_plan.daily_tasks = 8
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = timezone.localdate()
+        user_plan.save()
+        PlanDefinition.objects.filter(name='Pro').update(
+            task_types='referral\ndashboard',
+            features='8 tareas diarias',
+        )
+        previous_tasks = [
+            Task.objects.create(
+                user=self.user,
+                task_type='dashboard',
+                description='Tarea diaria anterior',
+                expires_at=timezone.now() + timezone.timedelta(hours=12),
+            )
+            for _ in range(8)
+        ]
+
+        response = self.client.get('/api/tasks/tasks/daily_tasks/')
+
+        self.assertEqual(response.status_code, 200)
+        tasks = response.json()['tasks']
+        self.assertEqual(len(tasks), 8)
+        self.assertEqual(
+            sum(task['task_type'] == 'referral' for task in tasks),
+            1,
+        )
+        self.assertFalse(
+            Task.objects.filter(pk__in=[task.pk for task in previous_tasks]).exists()
+        )
 
     @override_settings(PIXABAY_API_KEY='test-pixabay-key')
     @patch('tasks.views.urllib_request.urlopen')
