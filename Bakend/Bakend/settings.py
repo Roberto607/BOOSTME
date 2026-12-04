@@ -53,8 +53,8 @@ def parse_host(value: str) -> str:
     return parsed.hostname or value
 
 DEFAULT_ALLOWED_HOSTS = [
-    'risemee-backend.onrender.com',
-    'risemee-frontend.onrender.com',
+    'riseme-backend.onrender.com',
+    'riseme-frontend.onrender.com',
     'localhost',
     '127.0.0.1',
     'backend',
@@ -72,7 +72,7 @@ RENDER_EXTERNAL_HOSTNAME = os.getenv('RENDER_EXTERNAL_HOSTNAME', '').strip()
 if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(parse_host(RENDER_EXTERNAL_HOSTNAME))
 
-FRONTEND_URL = os.getenv('FRONTEND_URL', 'https://risemee-frontend.onrender.com').strip()
+FRONTEND_URL = os.getenv('FRONTEND_URL', 'https://riseme-frontend.onrender.com').strip()
 BACKEND_URL = os.getenv('BACKEND_URL', 'http://localhost:8000').rstrip('/')
 if FRONTEND_URL:
     ALLOWED_HOSTS.append(parse_host(FRONTEND_URL))
@@ -91,7 +91,7 @@ if FRONTEND_URL:
 CORS_ALLOWED_ORIGINS = [
     origin for origin in [
         FRONTEND_URL,
-        'https://risemee-frontend.onrender.com',
+        'https://riseme-frontend.onrender.com',
         'http://localhost:5173',
         'http://127.0.0.1:5173',
     ]

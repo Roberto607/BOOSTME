@@ -7,7 +7,7 @@ databases:
 
 services:
   - type: web
-    name: risemee-backend
+    name: riseme-backend
     runtime: python
     plan: free
     region: oregon
@@ -41,23 +41,23 @@ services:
       - key: SECURE_HSTS_SECONDS
         value: "31536000"
       - key: ALLOWED_HOSTS
-        value: risemee-backend.onrender.com,risemee-frontend.onrender.com
+        value: riseme-backend.onrender.com,riseme-frontend.onrender.com
       - key: FRONTEND_URL
-        value: https://risemee-frontend.onrender.com
+        value: https://riseme-frontend.onrender.com
       - key: BACKEND_URL
-        value: https://risemee-backend.onrender.com
+        value: https://riseme-backend.onrender.com
       - key: YOUTUBE_API_KEY
         sync: false
 
   - type: web
-    name: risemee-frontend
+    name: riseme-frontend
     runtime: static
     rootDir: Frontend
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     envVars:
       - key: VITE_API_URL
-        value: https://risemee-backend.onrender.com
+        value: https://riseme-backend.onrender.com
     routes:
       - type: rewrite
         source: /*

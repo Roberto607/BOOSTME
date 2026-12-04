@@ -12,11 +12,11 @@ su contraseña después del primer inicio de sesión en `/admin/`.
 
 La API usa el plan gratuito, que puede suspenderse por inactividad y tardar en
 responder al primer acceso. Para disponibilidad continua, cambia el plan del
-servicio `risemee-backend` a uno de pago. PostgreSQL está configurado como
+servicio `riseme-backend` a uno de pago. PostgreSQL está configurado como
 `basic-256mb` para conservar los datos; este plan tiene costo mensual.
 
 Después del despliegue, configura correo y cualquier credencial blockchain
-necesaria en las variables de entorno del servicio `risemee-backend`. Para
+necesaria en las variables de entorno del servicio `riseme-backend`. Para
 actualizar los nombres de dominio, cambia `FRONTEND_URL`, `BACKEND_URL`,
 `ALLOWED_HOSTS` y `VITE_API_URL` en el blueprint y en Render.
 
