@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import User, UserPlan, Transaction
+from .models import User, UserPlan, WEEKLY_WITHDRAWAL_LIMIT, Transaction
 from referrals.models import ReferralSystem
 from django.utils import timezone
 from django.contrib.auth import authenticate  # ← Importar authenticate aquí
@@ -363,11 +363,11 @@ class ActivatePlanSerializer(serializers.Serializer):
 
         # Configuración de planes
         plans_config = {
-            'Free': {'daily_tasks': 3, 'bonus': 0, 'weekly_limit': 5},
-            'Starter': {'daily_tasks': 5, 'bonus': 5, 'weekly_limit': 50},
-            'Pro': {'daily_tasks': 8, 'bonus': 10, 'weekly_limit': 200},
-            'Elite': {'daily_tasks': 12, 'bonus': 20, 'weekly_limit': 1000},
-            'Max': {'daily_tasks': 16, 'bonus': 25, 'weekly_limit': 1500}
+            'Free': {'daily_tasks': 3, 'bonus': 0},
+            'Starter': {'daily_tasks': 5, 'bonus': 5},
+            'Pro': {'daily_tasks': 8, 'bonus': 10},
+            'Elite': {'daily_tasks': 12, 'bonus': 20},
+            'Max': {'daily_tasks': 16, 'bonus': 25}
         }
 
         # Actualizar plan
@@ -375,7 +375,7 @@ class ActivatePlanSerializer(serializers.Serializer):
         user_plan.plan_name = plan_name
         user_plan.daily_tasks = config['daily_tasks']
         user_plan.bonus_percentage = config['bonus']
-        user_plan.weekly_withdrawal_limit = config['weekly_limit']
+        user_plan.weekly_withdrawal_limit = WEEKLY_WITHDRAWAL_LIMIT
         user_plan.price = amount
         user_plan.is_active = True
         user_plan.daily_tasks_generated_on = None

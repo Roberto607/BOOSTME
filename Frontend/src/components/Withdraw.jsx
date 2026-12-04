@@ -22,12 +22,12 @@ const Withdraw = () => {
 
   const earnedBoost = Number(user?.earned_boost || 0);
   const currentWeekWithdrawn = Number(user?.current_week_withdrawn || 0);
-  const weeklyLimit = Number(user?.weekly_limit || user?.user_plan?.weekly_withdrawal_limit || 0);
+  const weeklyLimit = 600;
   const walletBalance = Number(user?.balance || 0);
   const availableBoost = Math.max(0, earnedBoost);
   const remainingToLimit = Math.max(0, weeklyLimit - currentWeekWithdrawn);
   const maxWithdrawAllowed = Math.min(availableBoost, remainingToLimit);
-  const canWithdraw = availableBoost > 540 && maxWithdrawAllowed >= 100;
+  const canWithdraw = availableBoost > 600 && maxWithdrawAllowed >= 100;
 
   // Validar dirección según red seleccionada
   const isValidWallet = (() => {
@@ -149,13 +149,13 @@ const Withdraw = () => {
           </div>
 
           <p className="rounded-3xl bg-sky-50 p-4 text-sm text-sky-800">
-            Requisitos: más de 540 Rise ganados y 10 referidos nuevos desde el último retiro. No hace falta verificar el correo.
+            Requisitos: más de 600 Rise ganados y 10 referidos nuevos desde el último retiro. No hace falta verificar el correo.
           </p>
 
           {!canWithdraw && (
             <div className="withdraw-warning rounded-3xl p-4">
               <p className="text-sm">
-                Para retirar necesitas más de 540 Rise ganados, 10 referidos nuevos desde tu último retiro y no haber alcanzado el límite semanal. No se requiere verificar el correo.
+                Para retirar necesitas más de 600 Rise ganados, 10 referidos nuevos desde tu último retiro y no haber alcanzado el límite semanal de 600 Rise. No se requiere verificar el correo.
               </p>
             </div>
           )}

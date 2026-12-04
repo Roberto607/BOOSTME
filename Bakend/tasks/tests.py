@@ -1,3 +1,4 @@
+import json
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
@@ -7,7 +8,7 @@ from tasks.views import TaskViewSet, get_required_video_watch_seconds
 from plan.models import PlanDefinition
 from referrals.models import ReferralSystem
 from django.utils import timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 User = get_user_model()
 
@@ -98,7 +99,7 @@ class TaskFlowTests(TestCase):
             {
                 'task_type': 'video',
                 'description': 'Video diario',
-                'boost_reward': 4,
+                'boost_reward': 5,
                 'content_type': 'video',
                 'content_url': f'https://www.youtube.com/watch?v=video{index}',
                 'content_data': {
@@ -149,7 +150,7 @@ class TaskFlowTests(TestCase):
             {
                 'task_type': 'video',
                 'description': 'Video diario',
-                'boost_reward': 4,
+                'boost_reward': 5,
                 'content_type': 'video',
                 'content_url': f'https://www.youtube.com/watch?v=yt{index}',
                 'content_data': {'duration': 20, 'video_id': f'yt{index}', 'platform': 'YouTube'},
@@ -161,7 +162,7 @@ class TaskFlowTests(TestCase):
             {
                 'task_type': 'video',
                 'description': 'Video de Pixabay',
-                'boost_reward': 4,
+                'boost_reward': 5,
                 'content_type': 'video',
                 'content_url': f'https://cdn.pixabay.com/video/sample{index}.mp4',
                 'content_data': {
@@ -239,6 +240,7 @@ class TaskFlowTests(TestCase):
             sum(task['content_data']['platform'] == 'Pixabay' for task in videos),
             2,
         )
+        self.assertEqual({float(task['boost_reward']) for task in videos}, {5.0})
         get_youtube.assert_called_once_with(self.user, 5)
         self.assertEqual(get_pixabay.call_args.args[1], 5)
         self.assertEqual(get_pixabay.call_count, 1)
@@ -380,8 +382,39 @@ class TaskFlowTests(TestCase):
         self.assertEqual(len(first_result), 1)
         self.assertEqual(second_result[0]['content_data']['duration'], 5)
         self.assertEqual(second_result[0]['content_data']['platform'], 'Pixabay')
+        self.assertEqual(second_result[0]['boost_reward'], 5)
         self.assertEqual(urlopen.call_count, 1)
         self.assertTrue(PixabayVideoCache.objects.filter(query='nature').exists())
+
+    @override_settings(YOUTUBE_API_KEY='test-youtube-key')
+    @patch('tasks.views.urllib_request.urlopen')
+    def test_youtube_video_task_rewards_five_rise(self, urlopen):
+        def api_response(payload):
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps(payload).encode('utf-8')
+            return response
+
+        urlopen.side_effect = [
+            api_response({
+                'items': [{
+                    'id': {'videoId': 'abcdefghijk'},
+                    'snippet': {'title': 'Video de prueba'},
+                }],
+            }),
+            api_response({
+                'items': [{
+                    'id': 'abcdefghijk',
+                    'contentDetails': {'duration': 'PT30S'},
+                    'snippet': {'title': 'Video de prueba'},
+                }],
+            }),
+        ]
+
+        videos = TaskViewSet().get_youtube_video_tasks(self.user, 1)
+
+        self.assertEqual(len(videos), 1)
+        self.assertEqual(videos[0]['boost_reward'], 5.00)
 
     @override_settings(PIXABAY_API_KEY='test-pixabay-key')
     @patch('tasks.views.urllib_request.urlopen')
@@ -534,7 +567,7 @@ class TaskFlowTests(TestCase):
             {
                 'task_type': 'video',
                 'description': 'Video de prueba',
-                'boost_reward': 4.00,
+                'boost_reward': 5.00,
                 'content_type': 'video',
                 'content_url': 'https://www.youtube.com/watch?v=abcdefghijk',
                 'content_data': {'platform': 'YouTube', 'title': 'Video de prueba'},
@@ -638,7 +671,7 @@ class TaskFlowTests(TestCase):
         task = Task.objects.create(
             user=self.user,
             task_type='video',
-            boost_reward=4.00,
+            boost_reward=5.00,
             description='Ver un video breve.',
             status='pending',
             content_data={'duration': 20, 'original_duration': 45, 'video_id': 'abc123'},

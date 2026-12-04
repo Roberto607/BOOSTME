@@ -58,7 +58,7 @@ class PlanDefinition(models.Model):
     features = models.TextField(blank=True, help_text='Escribe las características del plan, una por línea.')
     daily_tasks = models.IntegerField(default=3)
     bonus_percentage = models.IntegerField(default=0)
-    weekly_withdrawal_limit = models.DecimalField(max_digits=12, decimal_places=2, default=5)
+    weekly_withdrawal_limit = models.DecimalField(max_digits=12, decimal_places=2, default=600)
     min_referrals = models.IntegerField(default=0)
     commission_percentage = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

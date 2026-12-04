@@ -4,7 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import PixabayImageCache, PixabayVideoCache, Task, TaskCompletion
 from .serializers import TaskSerializer, TaskCompletionSerializer
-from users.models import UserPlan
+from users.models import UserPlan, WEEKLY_WITHDRAWAL_LIMIT
 from plan.models import PlanDefinition
 import random
 import logging
@@ -426,7 +426,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'is_active': True,
                     'daily_tasks': 3,
                     'bonus_percentage': 0,
-                    'weekly_withdrawal_limit': 5
+                    'weekly_withdrawal_limit': WEEKLY_WITHDRAWAL_LIMIT
                 }
             )
 
@@ -557,7 +557,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'name': user_plan.plan_name,
                     'daily_tasks': user_plan.daily_tasks,
                     'bonus_percentage': user_plan.bonus_percentage,
-                    'weekly_withdrawal_limit': user_plan.weekly_withdrawal_limit,
+                    'weekly_withdrawal_limit': WEEKLY_WITHDRAWAL_LIMIT,
                     'features': plan_features,
                     'task_types': plan_task_types,
                     'video_tasks_expected': video_tasks_expected,
@@ -658,7 +658,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 return {
                     'task_type': 'video',
                     'description': 'Disfruta de un contenido breve e inspirador para avanzar en RiseMe.',
-                    'boost_reward': 4.00,
+                    'boost_reward': 5.00,
                     'content_type': 'video',
                     'content_url': f'https://www.youtube.com/watch?v={video_id}',
                     'content_data': {
@@ -735,7 +735,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 videos.append({
                     'task_type': 'video',
                     'description': 'Mira este video breve para completar tu tarea diaria.',
-                    'boost_reward': 4.00,
+                    'boost_reward': 5.00,
                     'content_type': 'video',
                     'content_url': url,
                     'content_data': {
@@ -836,7 +836,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             {
                 'task_type': 'video',
                 'description': 'Mira este video de Pixabay para completar tu tarea diaria.',
-                'boost_reward': 4.00,
+                'boost_reward': 5.00,
                 'content_type': 'video',
                 'content_url': video['video_url'],
                 'content_data': {
@@ -1306,7 +1306,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             video_task = self.get_youtube_video_task(user, query='BoostMe tutorial') or {
                 'task_type': 'video',
                 'description': 'Sumérgete en un contenido breve y motivador para avanzar en RiseMe.',
-                'boost_reward': 4.00,
+                'boost_reward': 5.00,
                 'content_type': 'video',
                 'content_url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
                 'content_data': {'duration': VIDEO_REQUIRED_SECONDS, 'video_id': 'dQw4w9WgXcQ'},
@@ -1448,6 +1448,13 @@ class TaskViewSet(viewsets.ModelViewSet):
                 created_tasks.append(task)
 
             if len(created_tasks) < 10:
+                fallback_rewards = {
+                    'video': 5.00,
+                    'dashboard': 4.00,
+                    'survey': 6.00,
+                    'profile': 3.00,
+                    'review': 8.00,
+                }
                 for task_type in ['profile', 'referral', 'video', 'survey', 'dashboard', 'review']:
                     if task_type == 'profile' and self.user_profile_is_complete(user):
                         continue
@@ -1458,7 +1465,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     fallback_task = Task.objects.create(
                         user=user,
                         task_type=task_type,
-                        boost_reward=4.00 if task_type == 'dashboard' else 6.00 if task_type == 'survey' else 3.00 if task_type == 'profile' else 8.00 if task_type == 'review' else 4.00,
+                        boost_reward=fallback_rewards.get(task_type, 4.00),
                         description='Tarea de rotación gratuita para mantener el feed activo.',
                         content_type='text',
                         content_url=None,

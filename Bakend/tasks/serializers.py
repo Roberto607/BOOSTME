@@ -59,7 +59,7 @@ class TaskCompletionSerializer(serializers.ModelSerializer):
         boost_rewards = {
             'like': 2.00,
             'follow': 3.00,
-            'video': 2.00,
+            'video': 5.00,
             'survey': 5.00,
             'review': 4.00
         }

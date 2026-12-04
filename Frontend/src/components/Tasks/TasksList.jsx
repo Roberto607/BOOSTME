@@ -716,7 +716,11 @@ const TasksList = () => {
                     </div>
                     <div className="rounded-3xl bg-slate-950 px-4 py-4 text-white shadow-lg">
                       <p className="text-sm uppercase tracking-[0.2em] text-slate-300">Límite retiros</p>
-                      <p className="mt-2 text-2xl font-semibold">{planInfo.weekly_withdrawal_limit ?? '—'}</p>
+                      <p className="mt-2 text-2xl font-semibold">
+                        {planInfo.weekly_withdrawal_limit != null
+                          ? `${planInfo.weekly_withdrawal_limit} Rise / semana`
+                          : '—'}
+                      </p>
                     </div>
                   </div>
                 </div>

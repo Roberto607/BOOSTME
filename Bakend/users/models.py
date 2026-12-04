@@ -4,6 +4,10 @@ from django.conf import settings
 from django.utils import timezone
 from decimal import Decimal
 
+MINIMUM_EARNED_FOR_WITHDRAWAL = Decimal('600.00')
+WEEKLY_WITHDRAWAL_LIMIT = Decimal('600.00')
+
+
 class User(AbstractUser):
     email = models.EmailField(unique=True)
     is_email_verified = models.BooleanField(default=False)
@@ -37,7 +41,7 @@ class User(AbstractUser):
     # 🔐 Estado financiero del usuario
     has_financial_activation = models.BooleanField(default=False)
     current_week_withdrawn = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
-    weekly_limit = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('100.00'))
+    weekly_limit = models.DecimalField(max_digits=12, decimal_places=2, default=WEEKLY_WITHDRAWAL_LIMIT)
 
     # 🌟 Nivel o plan actual
     level = models.IntegerField(default=1)
@@ -71,10 +75,7 @@ class User(AbstractUser):
 
     @property
     def weekly_withdrawal_cap(self):
-        try:
-            return self.user_plan.weekly_withdrawal_limit
-        except UserPlan.DoesNotExist:
-            return self.weekly_limit
+        return WEEKLY_WITHDRAWAL_LIMIT
 
     @property
     def current_week_withdrawal_total(self):
@@ -97,7 +98,7 @@ class User(AbstractUser):
             not_expired = True
 
         return (
-            self.earned_boost > 0 and
+            self.earned_boost > MINIMUM_EARNED_FOR_WITHDRAWAL and
             self.current_week_withdrawal_total < self.weekly_withdrawal_cap and
             (not_expired or self.has_financial_activation)
         )
@@ -356,7 +357,11 @@ class UserPlan(models.Model):
     plan_name = models.CharField(max_length=50, choices=PLAN_CHOICES)
     daily_tasks = models.IntegerField(default=3)
     bonus_percentage = models.IntegerField(default=0)
-    weekly_withdrawal_limit = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('5.00'))
+    weekly_withdrawal_limit = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=WEEKLY_WITHDRAWAL_LIMIT,
+    )
     price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     is_active = models.BooleanField(default=False)
     daily_tasks_generated_on = models.DateField(null=True, blank=True)
@@ -374,11 +379,11 @@ class UserPlan(models.Model):
         self.is_active = True
         self.updated_at = timezone.now()
         plan_settings = {
-            'Free': {'daily_tasks': 3, 'bonus_percentage': 0, 'weekly_withdrawal_limit': 5, 'price': 0},
-            'Starter': {'daily_tasks': 5, 'bonus_percentage': 5, 'weekly_withdrawal_limit': 50, 'price': 7},
-            'Pro': {'daily_tasks': 8, 'bonus_percentage': 10, 'weekly_withdrawal_limit': 200, 'price': 16.99},
-            'Elite': {'daily_tasks': 12, 'bonus_percentage': 20, 'weekly_withdrawal_limit': 1000, 'price': 23.99},
-            'Max': {'daily_tasks': 16, 'bonus_percentage': 25, 'weekly_withdrawal_limit': 1500, 'price': 30.99},
+            'Free': {'daily_tasks': 3, 'bonus_percentage': 0, 'price': 0},
+            'Starter': {'daily_tasks': 5, 'bonus_percentage': 5, 'price': 7},
+            'Pro': {'daily_tasks': 8, 'bonus_percentage': 10, 'price': 16.99},
+            'Elite': {'daily_tasks': 12, 'bonus_percentage': 20, 'price': 23.99},
+            'Max': {'daily_tasks': 16, 'bonus_percentage': 25, 'price': 30.99},
         }
         config = dict(plan_settings.get(self.plan_name, plan_settings['Free']))
         from plan.models import PlanDefinition
@@ -387,13 +392,12 @@ class UserPlan(models.Model):
             config.update({
                 'daily_tasks': definition.daily_tasks,
                 'bonus_percentage': definition.bonus_percentage,
-                'weekly_withdrawal_limit': definition.weekly_withdrawal_limit,
                 'price': definition.price,
             })
 
         self.daily_tasks = config['daily_tasks']
         self.bonus_percentage = config['bonus_percentage']
-        self.weekly_withdrawal_limit = Decimal(str(config['weekly_withdrawal_limit']))
+        self.weekly_withdrawal_limit = WEEKLY_WITHDRAWAL_LIMIT
         self.price = Decimal(str(config['price']))
         self.daily_tasks_generated_on = None
 

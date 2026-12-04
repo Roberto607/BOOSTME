@@ -46,7 +46,7 @@ class PlanDefinitionTests(TestCase):
 
         self.assertEqual(
             PlanDefinition.objects.get(name='Max').weekly_withdrawal_limit,
-            1500,
+            600,
         )
 
     def test_max_plan_activation_sets_the_monthly_task_quota_and_price(self):
@@ -65,7 +65,7 @@ class PlanDefinitionTests(TestCase):
 
         self.assertEqual(user_plan.daily_tasks, 16)
         self.assertEqual(str(user_plan.price), '30.99')
-        self.assertEqual(user_plan.weekly_withdrawal_limit, 1500)
+        self.assertEqual(user_plan.weekly_withdrawal_limit, 600)
         self.assertEqual(user.plan_name, 'Max')
         self.assertGreater(user.plan_expiry_date, timezone.now())
 

@@ -46,7 +46,12 @@ except Exception:
     tron_hash_message = None
 
 from .tokens import password_reset_token
-from .models import User, Transaction, UserPlan
+from .models import (
+    MINIMUM_EARNED_FOR_WITHDRAWAL,
+    User,
+    Transaction,
+    UserPlan,
+)
 from .serializers import (
     UserSerializer,
     RegisterSerializer,
@@ -1076,7 +1081,7 @@ class ActivatePlanView(APIView):
                     'name': user_plan.plan_name,
                     'daily_tasks': user_plan.daily_tasks,
                     'bonus_percentage': user_plan.bonus_percentage,
-                    'weekly_withdrawal_limit': user_plan.weekly_withdrawal_limit
+                    'weekly_withdrawal_limit': user.weekly_withdrawal_cap
                 }
             }
 
@@ -1127,9 +1132,9 @@ class WithdrawView(APIView):
             network = (serializer.validated_data.get('network') or 'polygon').lower()
 
             user = request.user
-            if user.earned_boost <= Decimal('540.00'):
+            if user.earned_boost <= MINIMUM_EARNED_FOR_WITHDRAWAL:
                 return Response({
-                    'error': 'Necesitas tener más de 540 Rise ganados para retirar.',
+                    'error': 'Necesitas tener más de 600 Rise ganados para retirar.',
                     'code': 'minimum_earned_balance'
                 }, status=status.HTTP_400_BAD_REQUEST)
 

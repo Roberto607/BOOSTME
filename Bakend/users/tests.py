@@ -10,7 +10,7 @@ from rest_framework.test import APIRequestFactory, APIClient, force_authenticate
 from unittest.mock import patch
 
 from users.views import ProfileView
-from users.models import AdminNotification, Transaction
+from users.models import AdminNotification, Transaction, UserPlan
 from referrals.models import ReferralSystem
 from Bakend import settings as backend_settings
 
@@ -254,11 +254,11 @@ class WithdrawalRulesTests(TestCase):
             is_email_verified=False,
             has_financial_activation=True,
         )
-        self.user.earned_boost = 541
-        self.user.boost_balance = 541
-        self.user.weekly_limit = 100
+        self.user.earned_boost = 601
+        self.user.boost_balance = 601
+        self.user.weekly_limit = 600
         self.user.save()
-        self.user.user_plan.weekly_withdrawal_limit = 100
+        self.user.user_plan.weekly_withdrawal_limit = 600
         self.user.user_plan.save(update_fields=['weekly_withdrawal_limit'])
         self.client = APIClient()
         self.client.force_authenticate(self.user)
@@ -277,14 +277,52 @@ class WithdrawalRulesTests(TestCase):
             )
             ReferralSystem.objects.create(user=referred_user, referred_by=self.user)
 
-    def test_withdrawal_requires_more_than_540_earned_rise(self):
-        self.user.earned_boost = 540
+    def test_withdrawal_requires_more_than_600_earned_rise(self):
+        self.user.earned_boost = 600
         self.user.save(update_fields=['earned_boost'])
 
         response = self.client.post('/api/users/withdraw/', self.withdrawal_data, format='json')
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data['code'], 'minimum_earned_balance')
+
+    def test_weekly_withdrawal_limit_is_600_for_every_plan(self):
+        for plan_name, _ in UserPlan.PLAN_CHOICES:
+            self.user.user_plan.plan_name = plan_name
+            self.user.user_plan.weekly_withdrawal_limit = 1500
+            self.assertEqual(self.user.weekly_withdrawal_cap, 600)
+
+    def test_withdrawal_cannot_exceed_600_rise_per_week(self):
+        self.add_referrals(10)
+        self.user.earned_boost = 1000
+        self.user.boost_balance = 1000
+        self.user.save(update_fields=['earned_boost', 'boost_balance'])
+        self.withdrawal_data['boost_amount'] = 601
+
+        response = self.client.post('/api/users/withdraw/', self.withdrawal_data, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['code'], 'weekly_limit_exceeded')
+
+    def test_withdrawal_of_600_rise_is_allowed(self):
+        self.add_referrals(10)
+        self.user.earned_boost = 1000
+        self.user.boost_balance = 1000
+        self.user.save(update_fields=['earned_boost', 'boost_balance'])
+        self.withdrawal_data['boost_amount'] = 600
+
+        def complete_withdrawal(transaction):
+            transaction.usdt_amount = transaction.convert_boost_to_usdt()
+            transaction.tx_hash = '0x' + ('c' * 64)
+            transaction.tx_status = 'pending_blockchain'
+            return True
+
+        with patch.object(Transaction, 'complete_withdrawal', complete_withdrawal), patch('users.views.Thread'):
+            response = self.client.post('/api/users/withdraw/', self.withdrawal_data, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['withdrawn_boost'], 600)
+        self.assertEqual(response.data['received_usdt'], 1.5)
 
     def test_weekly_withdrawal_total_resets_at_the_start_of_a_new_week(self):
         old_withdrawal = Transaction.objects.create(
