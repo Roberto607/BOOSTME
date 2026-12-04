@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { tasksService } from '../../services/tasksService';
 
+const VIDEO_REQUIRED_SECONDS = 20;
+
 const taskTypeLabelMap = {
   profile: 'Completar perfil',
   referral: 'Invitar referido',
@@ -417,7 +419,7 @@ const TasksList = () => {
       setActiveVideoTask({ ...task, url: useUrl });
       setIsYouTubeVideo(isYouTubeUrl(useUrl));
       setVideoWatchedSeconds(0);
-      setVideoRequiredSeconds(Number(task.contentData?.duration || 30));
+      setVideoRequiredSeconds(VIDEO_REQUIRED_SECONDS);
       setVideoError(null);
       return;
     }
@@ -428,7 +430,7 @@ const TasksList = () => {
         const isLocalVideo = taskUrl.startsWith('/') || taskUrl.endsWith('.mp4');
         const isYouTube = isYouTubeUrl(taskUrl);
         if (isLocalVideo || isYouTube) {
-          const requiredSeconds = Number(task.contentData?.duration || 30);
+          const requiredSeconds = VIDEO_REQUIRED_SECONDS;
           watchedSecondsRef.current = 0;
           lastTrackedPlaybackTimeRef.current = 0;
           console.log('Opening video task:', { id: task.id, url: taskUrl, requiredSeconds });

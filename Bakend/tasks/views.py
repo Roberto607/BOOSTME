@@ -20,6 +20,7 @@ from urllib import error as urllib_error
 import urllib.request as urllib_request
 
 logger = logging.getLogger(__name__)
+VIDEO_REQUIRED_SECONDS = 20
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
@@ -204,11 +205,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             watched_seconds = None
             if task.task_type == 'video':
                 watched_seconds = request.data.get('watched_seconds')
-                required_duration = None
-                if isinstance(task.content_data, dict):
-                    required_duration = task.content_data.get('duration')
-                if required_duration is None:
-                    required_duration = 30
+                required_duration = VIDEO_REQUIRED_SECONDS
 
                 if watched_seconds is None:
                     return Response(
@@ -454,7 +451,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 if not duration_seconds:
                     continue
 
-                required_seconds = min(duration_seconds, 45)
+                required_seconds = VIDEO_REQUIRED_SECONDS
                 return {
                     'task_type': 'video',
                     'description': 'Disfruta de un contenido breve e inspirador para avanzar en RiseMe.',
@@ -531,7 +528,7 @@ class TaskViewSet(viewsets.ModelViewSet):
 
                 title = item.get('snippet', {}).get('title') or 'Video recomendado'
                 url = f'https://www.youtube.com/watch?v={video_id}'
-                required_seconds = min(duration, 45)
+                required_seconds = VIDEO_REQUIRED_SECONDS
                 videos.append({
                     'task_type': 'video',
                     'description': 'Mira este video breve para completar tu tarea diaria.',
@@ -677,23 +674,26 @@ class TaskViewSet(viewsets.ModelViewSet):
         random.shuffle(daily_task_data)
         expires_at = timezone.now() + timezone.timedelta(days=1)
         with transaction.atomic():
-            return [
-                Task.objects.create(
+            created_tasks = []
+            for task_data in daily_task_data:
+                content_data = task_data.get('content_data') or {}
+                if task_data['task_type'] == 'video':
+                    content_data = {**content_data, 'duration': VIDEO_REQUIRED_SECONDS}
+                created_tasks.append(Task.objects.create(
                     user=user,
                     task_type=task_data['task_type'],
                     boost_reward=task_data['boost_reward'],
                     description=task_data['description'],
                     content_type=task_data.get('content_type'),
                     content_url=task_data.get('content_url'),
-                    content_data=task_data.get('content_data', {}),
+                    content_data=content_data,
                     action_type=task_data.get('action_type', task_data['task_type']),
                     action_url=task_data.get('action_url', task_data.get('content_url')),
                     simulated_action=task_data.get('simulated_action', task_data['task_type']),
                     simulated_content=task_data.get('simulated_content', ''),
                     expires_at=expires_at,
-                )
-                for task_data in daily_task_data
-            ]
+                ))
+            return created_tasks
 
     @action(detail=False, methods=['post'])
     def generate_daily(self, request):
@@ -809,7 +809,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 'boost_reward': 4.00,
                 'content_type': 'video',
                 'content_url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-                'content_data': {'duration': 30, 'video_id': 'dQw4w9WgXcQ'},
+                'content_data': {'duration': VIDEO_REQUIRED_SECONDS, 'video_id': 'dQw4w9WgXcQ'},
                 'simulated_action': 'video',
                 'simulated_content': 'Inspírate con este video de bienvenida.'
             }

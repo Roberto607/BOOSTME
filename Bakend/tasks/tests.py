@@ -106,6 +106,10 @@ class TaskFlowTests(TestCase):
         first_tasks = first_response.json()['tasks']
         self.assertEqual(len(first_tasks), 8)
         self.assertEqual(sum(task['task_type'] == 'video' for task in first_tasks), 5)
+        self.assertEqual(
+            {task['content_data']['duration'] for task in first_tasks if task['task_type'] == 'video'},
+            {20},
+        )
 
         second_response = self.client.get('/api/tasks/tasks/daily_tasks/')
         self.assertEqual(second_response.status_code, 200)
@@ -226,13 +230,23 @@ class TaskFlowTests(TestCase):
             boost_reward=4.00,
             description='Ver un video breve.',
             status='pending',
-            content_data={'duration': 30, 'video_id': 'abc123'},
+            content_data={'duration': 45, 'video_id': 'abc123'},
             expires_at=timezone.now() + timezone.timedelta(hours=24)
         )
 
+        too_short_response = self.client.post(
+            f'/api/tasks/tasks/{task.id}/complete/',
+            {'watched_seconds': 19},
+            format='json'
+        )
+        self.assertEqual(too_short_response.status_code, 400)
+        self.assertIn('20 segundos', too_short_response.json()['error'])
+        task.refresh_from_db()
+        self.assertEqual(task.status, 'pending')
+
         response = self.client.post(
             f'/api/tasks/tasks/{task.id}/complete/',
-            {'watched_seconds': 30},
+            {'watched_seconds': 20},
             format='json'
         )
 
