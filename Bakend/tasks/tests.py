@@ -31,19 +31,28 @@ class TaskFlowTests(TestCase):
         )
         self.client.force_authenticate(self.user)
 
-    def test_free_plan_daily_tasks_include_profile_and_referral_actions(self):
+    @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
+    def test_free_plan_daily_tasks_use_its_configured_task_types_and_quota(self, get_videos):
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Free'
+        user_plan.daily_tasks = 3
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = None
+        user_plan.save()
+
         response = self.client.get('/api/tasks/tasks/daily_tasks/')
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         tasks = payload['tasks']
 
-        self.assertGreaterEqual(len(tasks), 3)
+        self.assertEqual(len(tasks), 3)
         descriptions = [task['description'].lower() for task in tasks]
         task_types = [task['task_type'] for task in tasks]
         self.assertTrue(any('objetivo' in description or 'panel' in description or 'tablero' in description or 'notificaciones' in description for description in descriptions))
         self.assertIn('dashboard', task_types)
-        self.assertTrue(any(task_type in ['video', 'survey', 'referral', 'review'] for task_type in task_types))
+        self.assertTrue(set(task_types).issubset({'survey', 'referral', 'dashboard'}))
+        get_videos.assert_called_once()
 
     def test_daily_tasks_response_includes_plan_task_types(self):
         PlanDefinition.objects.update_or_create(
@@ -113,7 +122,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(get_videos.call_count, 2)
 
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
-    def test_paid_plan_keeps_previous_tasks_when_youtube_cannot_fill_video_quota(self, get_videos):
+    def test_paid_plan_fills_the_quota_from_configured_tasks_when_videos_are_unavailable(self, get_videos):
         self.user.plan_name = 'Pro'
         self.user.save(update_fields=['plan_name'])
         user_plan = self.user.user_plan
@@ -130,13 +139,50 @@ class TaskFlowTests(TestCase):
 
         response = self.client.get('/api/tasks/tasks/daily_tasks/')
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn('videos necesarios', response.json()['error'])
-        existing_task.refresh_from_db()
-        self.assertEqual(existing_task.status, 'pending')
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        tasks = payload['tasks']
+        self.assertEqual(len(tasks), 8)
+        self.assertEqual(sum(task['task_type'] == 'video' for task in tasks), 0)
+        self.assertTrue(
+            all(task['task_type'] in {'survey', 'referral', 'review', 'dashboard'} for task in tasks)
+        )
+        self.assertEqual(payload['plan_info']['video_tasks_expected'], 5)
+        self.assertEqual(payload['plan_info']['video_tasks_available'], 0)
+        self.assertFalse(Task.objects.filter(pk=existing_task.pk).exists())
         user_plan.refresh_from_db()
-        self.assertNotEqual(user_plan.daily_tasks_generated_on, timezone.localdate())
+        self.assertEqual(user_plan.daily_tasks_generated_on, timezone.localdate())
         get_videos.assert_called_once()
+
+    @patch('tasks.views.TaskViewSet.get_youtube_video_tasks')
+    def test_paid_plan_uses_only_task_types_configured_for_that_plan(self, get_videos):
+        self.user.plan_name = 'Pro'
+        self.user.save(update_fields=['plan_name'])
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Pro'
+        user_plan.daily_tasks = 5
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = None
+        user_plan.save()
+        PlanDefinition.objects.filter(name='Pro').update(
+            task_types='survey\nreview',
+            features='5 tareas diarias',
+        )
+
+        response = self.client.get('/api/tasks/tasks/daily_tasks/')
+
+        self.assertEqual(response.status_code, 200)
+        tasks = response.json()['tasks']
+        self.assertEqual(len(tasks), 5)
+        self.assertSetEqual(
+            {task['task_type'] for task in tasks},
+            {'survey', 'review'},
+        )
+        review_task = next(task for task in tasks if task['task_type'] == 'review')
+        self.assertEqual(review_task['action_type'], 'review')
+        self.assertIn('reseña', review_task['description'].lower())
+        self.assertEqual(response.json()['plan_info']['video_tasks_expected'], 0)
+        get_videos.assert_not_called()
 
     def test_profile_task_is_not_generated_when_profile_is_already_complete(self):
         self.user.bio = 'Perfil ya completo'
@@ -173,7 +219,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(float(self.user.boost_balance), 3.00)
         self.assertEqual(float(self.user.earned_boost), 3.00)
 
-    def test_video_completion_schedules_a_new_video_after_three_minutes(self):
+    def test_video_completion_does_not_exceed_the_daily_task_quota(self):
         task = Task.objects.create(
             user=self.user,
             task_type='video',
@@ -191,11 +237,11 @@ class TaskFlowTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        pending_videos = Task.objects.filter(user=self.user, task_type='video', status='pending').exclude(id=task.id)
-        self.assertGreaterEqual(pending_videos.count(), 1)
-        next_video = pending_videos.first()
-        self.assertIn('available_at', next_video.content_data)
-        self.assertGreater(next_video.content_data['available_at'], timezone.now().isoformat())
+        self.assertEqual(
+            Task.objects.filter(user=self.user, task_type='video', status='pending').count(),
+            0
+        )
+        self.assertEqual(Task.objects.filter(user=self.user).count(), 1)
 
     def test_survey_responses_store_user_preferences_for_future_tasks(self):
         task = Task.objects.create(
@@ -245,7 +291,7 @@ class TaskFlowTests(TestCase):
 
         self.assertEqual(len(set(seen_titles)), 10)
 
-    def test_survey_completion_schedules_a_new_survey_after_cooldown_even_when_templates_are_exhausted(self):
+    def test_survey_completion_does_not_create_tasks_outside_the_daily_quota(self):
         for title in ['Encuesta interna de RiseMe', 'Encuesta de satisfacción RiseMe', 'Encuesta de feedback RiseMe']:
             Task.objects.create(
                 user=self.user,
@@ -275,10 +321,8 @@ class TaskFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         pending_surveys = Task.objects.filter(user=self.user, task_type='survey', status='pending')
-        self.assertGreaterEqual(pending_surveys.count(), 1)
-        next_survey = pending_surveys.exclude(id=task.id).first()
-        self.assertIsNotNone(next_survey)
-        self.assertIn('available_at', next_survey.content_data)
+        self.assertEqual(pending_surveys.count(), 0)
+        self.assertEqual(Task.objects.filter(user=self.user).count(), 4)
 
 
 class TaskExternalOffersTests(TestCase):

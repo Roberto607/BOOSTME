@@ -22,7 +22,6 @@ import {
   ClipboardCheck
 } from 'lucide-react';
 import { tasksService } from '../../services/tasksService';
-import MonetagPopunderTask from './MonetagPopunderTask';
 
 const taskTypeLabelMap = {
   profile: 'Completar perfil',
@@ -66,6 +65,7 @@ const TasksList = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [tasks, setTasks] = useState([]);
+  const [tasksLoadError, setTasksLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('daily');
   const [planInfo, setPlanInfo] = useState(null);
@@ -274,6 +274,7 @@ const TasksList = () => {
     try {
       const response = await tasksService.getDailyTasks();
       const backendTasks = response?.tasks || [];
+      setTasksLoadError('');
 
       const normalizedTasks = backendTasks.map((task, index) => {
         const rawDescription = task.description || '';
@@ -313,7 +314,9 @@ const TasksList = () => {
         dailyTasks: response?.plan_info?.daily_tasks ?? ({ Starter: 5, Pro: 8, Elite: 12, Max: 16 }[user?.plan_name] || 3),
         bonus: response?.plan_info?.bonus_percentage ?? ({ Starter: 5, Pro: 10, Elite: 20, Max: 25 }[user?.plan_name] || 0),
         features: Array.isArray(response?.plan_info?.features) ? response.plan_info.features : [],
-        taskTypes: Array.isArray(response?.plan_info?.task_types) ? response.plan_info.task_types : []
+        taskTypes: Array.isArray(response?.plan_info?.task_types) ? response.plan_info.task_types : [],
+        videoTasksExpected: Number(response?.plan_info?.video_tasks_expected || 0),
+        videoTasksAvailable: Number(response?.plan_info?.video_tasks_available || 0)
       };
 
       const hasSurveyTask = backendTasks.some((task) => task.task_type === 'survey');
@@ -341,6 +344,8 @@ const TasksList = () => {
     } catch (error) {
       console.error('Error loading tasks:', error);
       setTasks([]);
+      setPlanInfo(null);
+      setTasksLoadError(error.message || 'No se pudieron cargar las tareas. Intenta de nuevo más tarde.');
     } finally {
       setLoading(false);
     }
@@ -713,6 +718,11 @@ const TasksList = () => {
                     </div>
                   </div>
                 )}
+                {planInfo.videoTasksExpected > planInfo.videoTasksAvailable && (
+                  <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+                    Hoy se cargaron {planInfo.videoTasksAvailable} de {planInfo.videoTasksExpected} videos. Revisa que la clave YOUTUBE_API_KEY esté configurada en Render.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -759,7 +769,9 @@ const TasksList = () => {
                   <div className="col-span-1 md:col-span-2 lg:col-span-3 flex items-center justify-center py-24 min-h-[160px]">
                     <div className="text-center text-gray-600">
                       <h3 className="text-lg font-semibold">No hay tareas disponibles</h3>
-                      <p className="text-sm mt-2">Por ahora no hay tareas configuradas en el panel. Vuelve más tarde.</p>
+                      <p className="text-sm mt-2" role={tasksLoadError ? 'alert' : undefined}>
+                        {tasksLoadError || 'Por ahora no hay tareas configuradas en el panel. Vuelve más tarde.'}
+                      </p>
                     </div>
                   </div>
                 );
@@ -835,7 +847,6 @@ const TasksList = () => {
                 );
               });
             })()}
-            <MonetagPopunderTask />
           </div>
 
           {activeVideoTask && (
