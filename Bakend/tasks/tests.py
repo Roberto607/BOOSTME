@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from users.models import UserPlan
 from tasks.models import PixabayImageCache, PixabayVideoCache, Task
-from tasks.views import TaskViewSet
+from tasks.views import TaskViewSet, get_required_video_watch_seconds
 from plan.models import PlanDefinition
 from referrals.models import ReferralSystem
 from django.utils import timezone
@@ -31,6 +31,11 @@ class TaskFlowTests(TestCase):
             }
         )
         self.client.force_authenticate(self.user)
+
+    def test_video_watch_time_scales_with_duration_and_respects_limits(self):
+        self.assertEqual(get_required_video_watch_seconds(12), 5)
+        self.assertEqual(get_required_video_watch_seconds(100), 20)
+        self.assertEqual(get_required_video_watch_seconds(200), 30)
 
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
     def test_free_plan_daily_tasks_use_its_configured_task_types_and_quota(self, get_videos):
@@ -96,7 +101,11 @@ class TaskFlowTests(TestCase):
                 'boost_reward': 4,
                 'content_type': 'video',
                 'content_url': f'https://www.youtube.com/watch?v=video{index}',
-                'content_data': {'duration': 30, 'video_id': f'video{index}'},
+                'content_data': {
+                    'duration': 20,
+                    'original_duration': 40,
+                    'video_id': f'video{index}',
+                },
                 'action_type': 'watch',
             }
             for index in range(count)
@@ -109,7 +118,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(sum(task['task_type'] == 'video' for task in first_tasks), 5)
         self.assertEqual(
             {task['content_data']['duration'] for task in first_tasks if task['task_type'] == 'video'},
-            {20},
+            {8},
         )
 
         second_response = self.client.get('/api/tasks/tasks/daily_tasks/')
@@ -369,7 +378,7 @@ class TaskFlowTests(TestCase):
         second_result = viewset.get_pixabay_video_tasks(self.user, 1, 'nature')
 
         self.assertEqual(len(first_result), 1)
-        self.assertEqual(second_result[0]['content_data']['duration'], 20)
+        self.assertEqual(second_result[0]['content_data']['duration'], 5)
         self.assertEqual(second_result[0]['content_data']['platform'], 'Pixabay')
         self.assertEqual(urlopen.call_count, 1)
         self.assertTrue(PixabayVideoCache.objects.filter(query='nature').exists())
@@ -632,23 +641,23 @@ class TaskFlowTests(TestCase):
             boost_reward=4.00,
             description='Ver un video breve.',
             status='pending',
-            content_data={'duration': 45, 'video_id': 'abc123'},
+            content_data={'duration': 20, 'original_duration': 45, 'video_id': 'abc123'},
             expires_at=timezone.now() + timezone.timedelta(hours=24)
         )
 
         too_short_response = self.client.post(
             f'/api/tasks/tasks/{task.id}/complete/',
-            {'watched_seconds': 19},
+            {'watched_seconds': 8},
             format='json'
         )
         self.assertEqual(too_short_response.status_code, 400)
-        self.assertIn('20 segundos', too_short_response.json()['error'])
+        self.assertIn('9 segundos', too_short_response.json()['error'])
         task.refresh_from_db()
         self.assertEqual(task.status, 'pending')
 
         response = self.client.post(
             f'/api/tasks/tasks/{task.id}/complete/',
-            {'watched_seconds': 20},
+            {'watched_seconds': 9},
             format='json'
         )
 

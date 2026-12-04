@@ -22,10 +22,45 @@ from referrals.models import ReferralSystem
 
 logger = logging.getLogger(__name__)
 VIDEO_REQUIRED_SECONDS = 20
+VIDEO_WATCH_RATIO = 0.20
+VIDEO_WATCH_MIN_SECONDS = 5
+VIDEO_WATCH_MAX_SECONDS = 30
 REFERRAL_GOAL_COUNT = 10
 REFERRAL_GOAL_MARKER = 'invite_10'
 PIXABAY_VIDEO_SEARCH_TERMS = ('nature', 'animals', 'travel', 'education', 'technology')
 PIXABAY_IMAGE_SEARCH_TERMS = ('nature', 'animals', 'travel', 'food', 'art')
+
+
+def get_required_video_watch_seconds(video_duration):
+    try:
+        duration = float(video_duration)
+    except (TypeError, ValueError):
+        return VIDEO_REQUIRED_SECONDS
+
+    if not math.isfinite(duration) or duration <= 0:
+        return VIDEO_REQUIRED_SECONDS
+
+    return min(
+        VIDEO_WATCH_MAX_SECONDS,
+        max(VIDEO_WATCH_MIN_SECONDS, math.ceil(duration * VIDEO_WATCH_RATIO)),
+    )
+
+
+def get_video_task_required_seconds(content_data):
+    content_data = content_data if isinstance(content_data, dict) else {}
+    original_duration = content_data.get('original_duration')
+    if original_duration is not None:
+        return get_required_video_watch_seconds(original_duration)
+
+    try:
+        required_seconds = int(content_data.get('duration'))
+    except (TypeError, ValueError):
+        return VIDEO_REQUIRED_SECONDS
+
+    if required_seconds <= 0:
+        return VIDEO_REQUIRED_SECONDS
+    return min(VIDEO_WATCH_MAX_SECONDS, max(VIDEO_WATCH_MIN_SECONDS, required_seconds))
+
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
@@ -317,7 +352,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             watched_seconds = None
             if task.task_type == 'video':
                 watched_seconds = request.data.get('watched_seconds')
-                required_duration = VIDEO_REQUIRED_SECONDS
+                required_duration = get_video_task_required_seconds(task.content_data)
 
                 if watched_seconds is None:
                     return Response(
@@ -619,7 +654,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 if not duration_seconds:
                     continue
 
-                required_seconds = VIDEO_REQUIRED_SECONDS
+                required_seconds = get_required_video_watch_seconds(duration_seconds)
                 return {
                     'task_type': 'video',
                     'description': 'Disfruta de un contenido breve e inspirador para avanzar en RiseMe.',
@@ -696,7 +731,7 @@ class TaskViewSet(viewsets.ModelViewSet):
 
                 title = item.get('snippet', {}).get('title') or 'Video recomendado'
                 url = f'https://www.youtube.com/watch?v={video_id}'
-                required_seconds = VIDEO_REQUIRED_SECONDS
+                required_seconds = get_required_video_watch_seconds(duration)
                 videos.append({
                     'task_type': 'video',
                     'description': 'Mira este video breve para completar tu tarea diaria.',
@@ -805,7 +840,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 'content_type': 'video',
                 'content_url': video['video_url'],
                 'content_data': {
-                    'duration': VIDEO_REQUIRED_SECONDS,
+                    'duration': get_required_video_watch_seconds(video['original_duration']),
                     'original_duration': video['original_duration'],
                     'platform': 'Pixabay',
                     'video_id': video['video_id'],
@@ -1140,7 +1175,10 @@ class TaskViewSet(viewsets.ModelViewSet):
             for task_data in daily_task_data:
                 content_data = task_data.get('content_data') or {}
                 if task_data['task_type'] == 'video':
-                    content_data = {**content_data, 'duration': VIDEO_REQUIRED_SECONDS}
+                    content_data = {
+                        **content_data,
+                        'duration': get_video_task_required_seconds(content_data),
+                    }
                 created_tasks.append(Task.objects.create(
                     user=user,
                     task_type=task_data['task_type'],

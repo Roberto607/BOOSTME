@@ -25,6 +25,28 @@ import {
 import { tasksService } from '../../services/tasksService';
 
 const VIDEO_REQUIRED_SECONDS = 20;
+const VIDEO_WATCH_RATIO = 0.2;
+const VIDEO_WATCH_MIN_SECONDS = 5;
+const VIDEO_WATCH_MAX_SECONDS = 30;
+
+const getRequiredVideoWatchSeconds = (task) => {
+  const originalDuration = task?.contentData?.original_duration;
+  if (originalDuration !== undefined && originalDuration !== null) {
+    const duration = Number(originalDuration);
+    if (!Number.isFinite(duration) || duration <= 0) return VIDEO_REQUIRED_SECONDS;
+    return Math.min(
+      VIDEO_WATCH_MAX_SECONDS,
+      Math.max(VIDEO_WATCH_MIN_SECONDS, Math.ceil(duration * VIDEO_WATCH_RATIO))
+    );
+  }
+
+  const requiredSeconds = Number(task?.contentData?.duration);
+  if (!Number.isFinite(requiredSeconds) || requiredSeconds <= 0) return VIDEO_REQUIRED_SECONDS;
+  return Math.min(
+    VIDEO_WATCH_MAX_SECONDS,
+    Math.max(VIDEO_WATCH_MIN_SECONDS, Math.ceil(requiredSeconds))
+  );
+};
 
 const taskTypeLabelMap = {
   profile: 'Completar perfil',
@@ -439,7 +461,7 @@ const TasksList = () => {
       setActiveVideoTask({ ...task, url: useUrl });
       setIsYouTubeVideo(isYouTubeUrl(useUrl));
       setVideoWatchedSeconds(0);
-      setVideoRequiredSeconds(VIDEO_REQUIRED_SECONDS);
+      setVideoRequiredSeconds(getRequiredVideoWatchSeconds(task));
       setVideoError(null);
       return;
     }
@@ -451,7 +473,7 @@ const TasksList = () => {
         const isLocalVideo = taskUrl.startsWith('/') || taskUrl.endsWith('.mp4');
         const isYouTube = isYouTubeUrl(taskUrl);
         if (isLocalVideo || isYouTube) {
-          const requiredSeconds = VIDEO_REQUIRED_SECONDS;
+          const requiredSeconds = getRequiredVideoWatchSeconds(task);
           watchedSecondsRef.current = 0;
           lastTrackedPlaybackTimeRef.current = 0;
           console.log('Opening video task:', { id: task.id, url: taskUrl, requiredSeconds });

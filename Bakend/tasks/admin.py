@@ -63,6 +63,7 @@ class TaskForm(forms.ModelForm):
         if self.cleaned_data.get('content_category'):
             content_data['category'] = self.cleaned_data['content_category']
         if self.cleaned_data.get('content_duration'):
+            content_data['original_duration'] = self.cleaned_data['content_duration']
             content_data['duration'] = self.cleaned_data['content_duration']
         
         instance.content_data = content_data if content_data else {}
