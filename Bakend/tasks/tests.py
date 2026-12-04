@@ -394,6 +394,53 @@ class TaskFlowTests(TestCase):
         self.assertEqual(urlopen.call_count, 1)
         self.assertTrue(PixabayImageCache.objects.filter(query='nature').exists())
 
+    @override_settings(PIXABAY_API_KEY='test-pixabay-key')
+    @patch('tasks.views.urllib_request.urlopen')
+    def test_empty_pixabay_image_results_are_retried_after_short_cache_window(self, urlopen):
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = b'{"hits":[]}'
+        viewset = TaskViewSet()
+
+        self.assertEqual(viewset.get_pixabay_image_tasks(self.user, 1, 'nature'), [])
+        self.assertEqual(viewset.get_pixabay_image_tasks(self.user, 1, 'nature'), [])
+
+        cached_result = PixabayImageCache.objects.get(query='nature')
+        self.assertEqual(urlopen.call_count, 1)
+
+        cached_result.fetched_at = timezone.now() - timezone.timedelta(minutes=6)
+        cached_result.save(update_fields=['fetched_at'])
+        self.assertEqual(viewset.get_pixabay_image_tasks(self.user, 1, 'nature'), [])
+        self.assertEqual(urlopen.call_count, 2)
+
+    def test_pixabay_images_can_be_reused_after_all_cached_images_were_used(self):
+        cached_image = {
+            'image_id': '456',
+            'title': 'mountain, nature',
+            'author': 'creator',
+            'source_url': 'https://pixabay.com/photos/mountain-456/',
+            'image_url': 'https://pixabay.com/get/mountain_640.jpg',
+        }
+        PixabayImageCache.objects.create(
+            query='nature',
+            images=[cached_image],
+            fetched_at=timezone.now(),
+        )
+        Task.objects.create(
+            user=self.user,
+            task_type='like',
+            description='Foto anterior',
+            content_data={
+                'platform': 'Pixabay',
+                'media_type': 'image',
+                'image_id': '456',
+            },
+        )
+
+        result = TaskViewSet().get_pixabay_image_tasks(self.user, 1, 'nature')
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]['content_data']['image_id'], '456')
+
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
     def test_paid_plan_fills_the_quota_from_configured_tasks_when_videos_are_unavailable(self, get_videos):
         self.user.plan_name = 'Pro'
@@ -418,7 +465,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(len(tasks), 8)
         self.assertEqual(sum(task['task_type'] == 'video' for task in tasks), 0)
         self.assertTrue(
-            all(task['task_type'] in {'survey', 'referral', 'review', 'dashboard'} for task in tasks)
+            all(task['task_type'] in {'survey', 'referral', 'dashboard'} for task in tasks)
         )
         self.assertEqual(payload['plan_info']['video_tasks_expected'], 5)
         self.assertEqual(payload['plan_info']['video_tasks_available'], 0)
@@ -449,13 +496,58 @@ class TaskFlowTests(TestCase):
         self.assertEqual(len(tasks), 5)
         self.assertSetEqual(
             {task['task_type'] for task in tasks},
-            {'survey', 'review'},
+            {'survey'},
         )
-        review_task = next(task for task in tasks if task['task_type'] == 'review')
-        self.assertEqual(review_task['action_type'], 'review')
-        self.assertIn('reseña', review_task['description'].lower())
         self.assertEqual(response.json()['plan_info']['video_tasks_expected'], 0)
         get_videos.assert_not_called()
+
+    @override_settings(PIXABAY_API_KEY=None)
+    @patch('tasks.views.TaskViewSet.get_pixabay_image_tasks', return_value=[])
+    @patch('tasks.views.TaskViewSet.get_youtube_video_tasks')
+    def test_missing_pixabay_images_are_reported_without_fake_goal_or_review_tasks(
+        self,
+        get_videos,
+        get_images,
+    ):
+        self.user.plan_name = 'Pro'
+        self.user.save(update_fields=['plan_name'])
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Pro'
+        user_plan.daily_tasks = 5
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = None
+        user_plan.save()
+        PlanDefinition.objects.filter(name='Pro').update(
+            task_types='video\nlike\nreferral\ngoal\nreview\nsurvey',
+            features='3 videos al día',
+        )
+        get_videos.return_value = [
+            {
+                'task_type': 'video',
+                'description': 'Video de prueba',
+                'boost_reward': 4.00,
+                'content_type': 'video',
+                'content_url': 'https://www.youtube.com/watch?v=abcdefghijk',
+                'content_data': {'platform': 'YouTube', 'title': 'Video de prueba'},
+                'action_type': 'watch',
+            }
+            for _ in range(3)
+        ]
+
+        response = self.client.get('/api/tasks/tasks/daily_tasks/')
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload['plan_info']['pixabay_image_tasks_expected'], 1)
+        self.assertEqual(payload['plan_info']['pixabay_image_tasks_available'], 0)
+        self.assertFalse(payload['plan_info']['pixabay_api_configured'])
+        self.assertFalse(
+            Task.objects.filter(user=self.user, task_type__in=['goal', 'review']).exists()
+        )
+        self.assertFalse(
+            any(task['task_type'] in ('goal', 'review') for task in payload['tasks'])
+        )
+        get_images.assert_called_once()
 
     def test_profile_task_is_not_generated_when_profile_is_already_complete(self):
         self.user.bio = 'Perfil ya completo'
@@ -468,6 +560,22 @@ class TaskFlowTests(TestCase):
         payload = response.json()
         task_types = [task['task_type'] for task in payload['tasks']]
         self.assertNotIn('profile', task_types)
+
+    def test_legacy_review_task_cannot_be_completed_without_a_real_action(self):
+        task = Task.objects.create(
+            user=self.user,
+            task_type='review',
+            description='Comparte tu experiencia',
+            boost_reward=8.00,
+        )
+
+        response = self.client.post(f'/api/tasks/tasks/{task.pk}/complete/')
+
+        self.assertEqual(response.status_code, 400)
+        task.refresh_from_db()
+        self.user.refresh_from_db()
+        self.assertEqual(task.status, 'pending')
+        self.assertEqual(float(self.user.boost_balance), 0.00)
 
     def test_profile_task_is_completed_and_rewards_boost_when_profile_is_updated(self):
         task = Task.objects.create(

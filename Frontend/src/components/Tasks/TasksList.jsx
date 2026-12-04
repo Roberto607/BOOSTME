@@ -37,7 +37,7 @@ const taskTypeLabelMap = {
   follow: 'Seguir cuenta',
   like: 'Me encanta',
   video: 'Video',
-  review: 'Activar objetivo'
+  review: 'Reseña'
 };
 
 const featureIconMap = {
@@ -334,7 +334,10 @@ const TasksList = () => {
         features: Array.isArray(response?.plan_info?.features) ? response.plan_info.features : [],
         taskTypes: Array.isArray(response?.plan_info?.task_types) ? response.plan_info.task_types : [],
         videoTasksExpected: Number(response?.plan_info?.video_tasks_expected || 0),
-        videoTasksAvailable: Number(response?.plan_info?.video_tasks_available || 0)
+        videoTasksAvailable: Number(response?.plan_info?.video_tasks_available || 0),
+        pixabayImageTasksExpected: Number(response?.plan_info?.pixabay_image_tasks_expected || 0),
+        pixabayImageTasksAvailable: Number(response?.plan_info?.pixabay_image_tasks_available || 0),
+        pixabayApiConfigured: Boolean(response?.plan_info?.pixabay_api_configured)
       };
 
       const hasSurveyTask = backendTasks.some((task) => task.task_type === 'survey');
@@ -743,6 +746,13 @@ const TasksList = () => {
                 {planInfo.videoTasksExpected > planInfo.videoTasksAvailable && (
                   <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
                     Hoy se cargaron {planInfo.videoTasksAvailable} de {planInfo.videoTasksExpected} videos. Revisa que la clave YOUTUBE_API_KEY esté configurada en Render.
+                  </p>
+                )}
+                {planInfo.pixabayImageTasksExpected > planInfo.pixabayImageTasksAvailable && (
+                  <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+                    {planInfo.pixabayApiConfigured
+                      ? `No hay suficientes imágenes de Pixabay cargadas hoy (${planInfo.pixabayImageTasksAvailable} de ${planInfo.pixabayImageTasksExpected}). Si el cambio acaba de desplegarse, vuelve a revisar mañana; si persiste, revisa los logs del backend en Render.`
+                      : 'No aparecen imágenes porque falta configurar PIXABAY_API_KEY en las variables de entorno del backend en Render.'}
                   </p>
                 )}
               </div>

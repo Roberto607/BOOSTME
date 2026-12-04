@@ -293,6 +293,16 @@ class TaskViewSet(viewsets.ModelViewSet):
         """Marca una tarea como completada."""
         try:
             task = self.get_object()
+            if task.task_type in ('goal', 'review'):
+                return Response(
+                    {
+                        'error': (
+                            'Esta tarea no tiene una acción disponible. '
+                            'Completa una tarea activa de video, encuesta o Pixabay.'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
             if task.task_type == 'referral':
                 task = Task.objects.select_for_update().get(
                     pk=task.pk,
@@ -453,7 +463,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 user_plan.save(update_fields=['daily_tasks_generated_on'])
             
             # Obtener las tareas
-            tasks = self.get_queryset()
+            tasks = self.get_queryset().exclude(task_type__in=['goal', 'review'])
             serializer = self.get_serializer(tasks, many=True)
 
             plan_features = []
@@ -484,6 +494,27 @@ class TaskViewSet(viewsets.ModelViewSet):
                 task_type='video',
                 created_at__date=timezone.localdate(),
             ).count()
+            pending_referral_goal = Task.objects.filter(
+                user=request.user,
+                task_type='referral',
+                status='pending',
+                content_data__referral_goal=REFERRAL_GOAL_MARKER,
+            ).exists()
+            pixabay_image_tasks_expected = 0
+            if 'like' in plan_task_types and not free_tasks_disabled:
+                pixabay_image_tasks_expected = max(
+                    0,
+                    user_plan.daily_tasks
+                    - video_tasks_expected
+                    - int(pending_referral_goal),
+                )
+            pixabay_image_tasks_available = Task.objects.filter(
+                user=request.user,
+                task_type='like',
+                content_data__platform='Pixabay',
+                content_data__media_type='image',
+                created_at__date=timezone.localdate(),
+            ).count()
 
             return Response({
                 'tasks': serializer.data,
@@ -496,6 +527,9 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'task_types': plan_task_types,
                     'video_tasks_expected': video_tasks_expected,
                     'video_tasks_available': video_tasks_available,
+                    'pixabay_image_tasks_expected': pixabay_image_tasks_expected,
+                    'pixabay_image_tasks_available': pixabay_image_tasks_available,
+                    'pixabay_api_configured': bool(settings.PIXABAY_API_KEY),
                 }
             })
         except Exception as e:
@@ -795,8 +829,18 @@ class TaskViewSet(viewsets.ModelViewSet):
 
         now = timezone.now()
         cached_results = PixabayImageCache.objects.filter(query=search_term).first()
-        if cached_results and cached_results.fetched_at > now - timezone.timedelta(hours=24):
+        if (
+            cached_results
+            and cached_results.images
+            and cached_results.fetched_at > now - timezone.timedelta(hours=24)
+        ):
             images = cached_results.images
+        elif (
+            cached_results
+            and not cached_results.images
+            and cached_results.fetched_at > now - timezone.timedelta(minutes=5)
+        ):
+            return []
         else:
             api_key = getattr(settings, 'PIXABAY_API_KEY', None)
             if not api_key:
@@ -841,10 +885,20 @@ class TaskViewSet(viewsets.ModelViewSet):
                         'image_url': image_url,
                     })
 
-                PixabayImageCache.objects.update_or_create(
-                    query=search_term,
-                    defaults={'images': images, 'fetched_at': now},
-                )
+                if images:
+                    PixabayImageCache.objects.update_or_create(
+                        query=search_term,
+                        defaults={'images': images, 'fetched_at': now},
+                    )
+                else:
+                    PixabayImageCache.objects.update_or_create(
+                        query=search_term,
+                        defaults={'images': [], 'fetched_at': now},
+                    )
+                    logger.warning(
+                        'Pixabay returned no usable images for query %s.',
+                        search_term,
+                    )
             except (
                 urllib_error.URLError,
                 TimeoutError,
@@ -872,6 +926,8 @@ class TaskViewSet(viewsets.ModelViewSet):
             image for image in images
             if image.get('image_id') not in used_image_ids
         ]
+        if not available_images:
+            available_images = list(images)
         random.shuffle(available_images)
 
         return [
@@ -993,7 +1049,7 @@ class TaskViewSet(viewsets.ModelViewSet):
 
         non_video_types = [
             task_type for task_type in configured_types
-            if task_type not in ('video', 'like', 'referral')
+            if task_type not in ('video', 'like', 'referral', 'goal', 'review')
         ]
         if self.user_profile_is_complete(user):
             non_video_types = [task_type for task_type in non_video_types if task_type != 'profile']
@@ -1002,9 +1058,13 @@ class TaskViewSet(viewsets.ModelViewSet):
             quota - len(video_tasks) - len(image_tasks) - referral_task_count
         )
         if remaining_count and not non_video_types:
-            raise RuntimeError(
-                f'El plan {user_plan.plan_name} no tiene tareas internas para completar la cuota diaria.'
+            logger.warning(
+                'Plan %s for user %s could not fill %s daily task slots with available providers.',
+                user_plan.plan_name,
+                user.pk,
+                remaining_count,
             )
+            remaining_count = 0
 
         non_video_tasks = []
         shuffled_types = non_video_types[:]
