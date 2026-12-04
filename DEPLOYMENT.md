@@ -15,6 +15,11 @@ responder al primer acceso. Para disponibilidad continua, cambia el plan del
 servicio `riseme-backend` a uno de pago. PostgreSQL está configurado como
 `basic-256mb` para conservar los datos; este plan tiene costo mensual.
 
+Las tareas de video requieren `YOUTUBE_API_KEY` (YouTube Data API v3). Agrégala
+manualmente en **Environment** del servicio `riseme-backend`; su valor no se
+sincroniza desde `render.yaml`. Sin la clave se mostrarán tareas internas, pero
+no videos de YouTube.
+
 Después del despliegue, configura correo y cualquier credencial blockchain
 necesaria en las variables de entorno del servicio `riseme-backend`. Para
 actualizar los nombres de dominio, cambia `FRONTEND_URL`, `BACKEND_URL`,
