@@ -19,7 +19,8 @@ import {
   ShieldCheck,
   Users,
   BarChart3,
-  ClipboardCheck
+  ClipboardCheck,
+  Heart
 } from 'lucide-react';
 import { tasksService } from '../../services/tasksService';
 
@@ -34,6 +35,7 @@ const taskTypeLabelMap = {
   dashboard: 'Explorar panel',
   social: 'Invitar a un colega',
   follow: 'Seguir cuenta',
+  like: 'Me encanta',
   video: 'Video',
   review: 'Activar objetivo'
 };
@@ -60,6 +62,7 @@ const iconMap = {
   dashboard: Zap,
   social: Gift,
   follow: Gift,
+  like: Heart,
   video: PlayCircle
 };
 
@@ -424,7 +427,8 @@ const TasksList = () => {
       return;
     }
 
-    const taskUrl = task?.url || task?.actionUrl || null;
+    const isPixabayImageTask = task?.taskType === 'like' && task.contentData?.media_type === 'image';
+    const taskUrl = isPixabayImageTask ? null : task?.url || task?.actionUrl || null;
     if (taskUrl) {
       if (task?.taskType === 'video') {
         const isLocalVideo = taskUrl.startsWith('/') || taskUrl.endsWith('.mp4');
@@ -812,11 +816,36 @@ const TasksList = () => {
                               {task.contentData?.title || task.description || 'Video de YouTube'}
                             </p>
                           )}
+                          {task.taskType === 'like' && task.contentData?.media_type === 'image' && (
+                            <p className="mt-1 line-clamp-2 text-sm text-slate-600">
+                              {task.description || 'Dale me encanta a esta imagen.'}
+                            </p>
+                          )}
                           {surveyCountdown && (
                             <p className="mt-2 text-xs font-medium text-amber-600">{surveyCountdown}</p>
                           )}
                         </div>
                       </div>
+
+                      {task.taskType === 'like' && task.contentData?.media_type === 'image' && (
+                        <div className="relative overflow-hidden rounded-2xl bg-slate-100">
+                          <img
+                            src={task.contentData.image_url || task.url}
+                            alt={task.contentData.title || 'Imagen de Pixabay'}
+                            loading="lazy"
+                            className="aspect-[4/3] w-full object-cover"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/75 to-transparent px-4 pb-3 pt-8 text-white">
+                            <span className="text-sm font-medium">
+                              {completed ? 'Ya diste me encanta' : 'Dale me encanta'}
+                            </span>
+                            <Heart className="h-6 w-6 fill-current" aria-hidden="true" />
+                          </div>
+                          <p className="absolute right-3 top-3 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white">
+                            Foto de {task.contentData.author || 'Pixabay'}
+                          </p>
+                        </div>
+                      )}
 
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700">
@@ -858,7 +887,22 @@ const TasksList = () => {
             })()}
           </div>
 
-          {tasks.some((task) => task.contentData?.platform === 'Pixabay') && (
+          {tasks.some((task) => task.contentData?.media_type === 'image' && task.contentData?.platform === 'Pixabay') && (
+            <p className="mt-4 text-center text-sm text-slate-500">
+              Imágenes proporcionadas por{' '}
+              <a
+                href="https://pixabay.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-sky-700 underline"
+              >
+                Pixabay
+              </a>
+              .
+            </p>
+          )}
+
+          {tasks.some((task) => task.taskType === 'video' && task.contentData?.platform === 'Pixabay') && (
             <p className="mt-4 text-center text-sm text-slate-500">
               Videos proporcionados por{' '}
               <a

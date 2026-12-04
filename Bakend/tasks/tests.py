@@ -2,7 +2,7 @@ from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from users.models import UserPlan
-from tasks.models import PixabayVideoCache, Task
+from tasks.models import PixabayImageCache, PixabayVideoCache, Task
 from tasks.views import TaskViewSet
 from plan.models import PlanDefinition
 from django.utils import timezone
@@ -165,6 +165,23 @@ class TaskFlowTests(TestCase):
             }
             for index in range(2)
         ]
+        pixabay_image = {
+            'task_type': 'like',
+            'description': 'Dale me encanta a esta imagen.',
+            'boost_reward': 2,
+            'content_type': 'image',
+            'content_url': 'https://pixabay.com/get/sample_640.jpg',
+            'content_data': {
+                'platform': 'Pixabay',
+                'media_type': 'image',
+                'image_id': 'image-1',
+                'title': 'Imagen de prueba',
+                'author': 'creator',
+                'source_url': 'https://pixabay.com/photos/sample-1/',
+                'image_url': 'https://pixabay.com/get/sample_640.jpg',
+            },
+            'action_type': 'like',
+        }
 
         with patch.object(
             TaskViewSet,
@@ -174,15 +191,27 @@ class TaskFlowTests(TestCase):
             TaskViewSet,
             'get_pixabay_video_tasks',
             return_value=pixabay_videos,
-        ) as get_pixabay:
+        ) as get_pixabay, patch.object(
+            TaskViewSet,
+            'get_pixabay_image_tasks',
+            return_value=[pixabay_image],
+        ) as get_pixabay_images:
             response = self.client.get('/api/tasks/tasks/daily_tasks/')
 
         self.assertEqual(response.status_code, 200)
+        tasks = response.json()['tasks']
         videos = [
-            task for task in response.json()['tasks']
+            task for task in tasks
             if task['task_type'] == 'video'
         ]
+        images = [
+            task for task in tasks
+            if task['task_type'] == 'like'
+        ]
+        self.assertEqual(len(tasks), 8)
         self.assertEqual(len(videos), 5)
+        self.assertEqual(len(images), 1)
+        self.assertEqual(images[0]['content_data']['media_type'], 'image')
         self.assertEqual(
             {task['content_data']['platform'] for task in videos},
             {'YouTube', 'Pixabay'},
@@ -194,6 +223,8 @@ class TaskFlowTests(TestCase):
         get_youtube.assert_called_once_with(self.user, 5)
         self.assertEqual(get_pixabay.call_args.args[1], 5)
         self.assertEqual(get_pixabay.call_count, 1)
+        self.assertEqual(get_pixabay_images.call_args.args[1], 1)
+        self.assertEqual(get_pixabay_images.call_count, 1)
 
     @override_settings(PIXABAY_API_KEY='test-pixabay-key')
     @patch('tasks.views.urllib_request.urlopen')
@@ -215,6 +246,26 @@ class TaskFlowTests(TestCase):
         self.assertEqual(second_result[0]['content_data']['platform'], 'Pixabay')
         self.assertEqual(urlopen.call_count, 1)
         self.assertTrue(PixabayVideoCache.objects.filter(query='nature').exists())
+
+    @override_settings(PIXABAY_API_KEY='test-pixabay-key')
+    @patch('tasks.views.urllib_request.urlopen')
+    def test_pixabay_image_search_results_are_cached_for_24_hours(self, urlopen):
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = (
+            b'{"hits":[{"id":456,"tags":"mountain, nature","user":"creator",'
+            b'"pageURL":"https://pixabay.com/photos/mountain-456/",'
+            b'"webformatURL":"https://pixabay.com/get/mountain_640.jpg"}]}'
+        )
+        viewset = TaskViewSet()
+
+        first_result = viewset.get_pixabay_image_tasks(self.user, 1, 'nature')
+        second_result = viewset.get_pixabay_image_tasks(self.user, 1, 'nature')
+
+        self.assertEqual(len(first_result), 1)
+        self.assertEqual(second_result[0]['content_data']['media_type'], 'image')
+        self.assertEqual(second_result[0]['content_data']['platform'], 'Pixabay')
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertTrue(PixabayImageCache.objects.filter(query='nature').exists())
 
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
     def test_paid_plan_fills_the_quota_from_configured_tasks_when_videos_are_unavailable(self, get_videos):
@@ -313,6 +364,31 @@ class TaskFlowTests(TestCase):
         self.assertEqual(task.status, 'completed')
         self.assertEqual(float(self.user.boost_balance), 3.00)
         self.assertEqual(float(self.user.earned_boost), 3.00)
+
+    def test_pixabay_image_like_completion_rewards_the_user(self):
+        task = Task.objects.create(
+            user=self.user,
+            task_type='like',
+            boost_reward=2.00,
+            description='Dale me encanta a esta imagen.',
+            content_type='image',
+            content_url='https://pixabay.com/get/sample_640.jpg',
+            content_data={
+                'platform': 'Pixabay',
+                'media_type': 'image',
+                'image_id': 'image-1',
+            },
+            action_type='like',
+        )
+
+        response = self.client.post(f'/api/tasks/tasks/{task.id}/complete/')
+
+        self.assertEqual(response.status_code, 200)
+        task.refresh_from_db()
+        self.user.refresh_from_db()
+        self.assertEqual(task.status, 'completed')
+        self.assertEqual(float(self.user.boost_balance), 2.00)
+        self.assertEqual(float(self.user.earned_boost), 2.00)
 
     def test_video_completion_does_not_exceed_the_daily_task_quota(self):
         task = Task.objects.create(

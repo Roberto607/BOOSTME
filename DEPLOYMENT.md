@@ -15,10 +15,12 @@ responder al primer acceso. Para disponibilidad continua, cambia el plan del
 servicio `riseme-backend` a uno de pago. PostgreSQL está configurado como
 `basic-256mb` para conservar los datos; este plan tiene costo mensual.
 
-Las tareas de video pueden usar `YOUTUBE_API_KEY` (YouTube Data API v3) y
-`PIXABAY_API_KEY` (Pixabay). Agrégalas manualmente en **Environment** del
-servicio `riseme-backend`; sus valores no se sincronizan desde `render.yaml`.
-Sin claves disponibles se mostrarán tareas internas en lugar de videos.
+Las tareas de video pueden usar `YOUTUBE_API_KEY` (YouTube Data API v3) y las
+tareas de video e imagen usan `PIXABAY_API_KEY` (Pixabay). Agrégalas
+manualmente en **Environment** del servicio `riseme-backend`; sus valores no
+se sincronizan desde `render.yaml`. Cuando Pixabay está disponible, los planes
+incluyen una tarea diaria de imagen dentro de la cuota existente. Sin claves
+disponibles se mostrarán tareas internas en lugar de contenido de Pixabay.
 
 Después del despliegue, configura correo y cualquier credencial blockchain
 necesaria en las variables de entorno del servicio `riseme-backend`. Para

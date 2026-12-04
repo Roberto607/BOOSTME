@@ -200,6 +200,15 @@ class PixabayVideoCache(models.Model):
         db_table = 'tasks_pixabay_video_cache'
 
 
+class PixabayImageCache(models.Model):
+    query = models.CharField(max_length=100, primary_key=True)
+    images = models.JSONField(default=list)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'tasks_pixabay_image_cache'
+
+
 class TaskCompletion(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
