@@ -46,6 +46,8 @@ services:
         value: https://risemee-frontend.onrender.com
       - key: BACKEND_URL
         value: https://risemee-backend.onrender.com
+      - key: YOUTUBE_API_KEY
+        sync: false
 
   - type: web
     name: risemee-frontend
