@@ -7,6 +7,7 @@ class PlanDefinition(models.Model):
         ('Starter', 'Starter'),
         ('Pro', 'Pro'),
         ('Elite', 'Elite'),
+        ('Max', 'Max'),
     ]
 
     TASK_TYPE_CHOICES = [
@@ -23,6 +24,17 @@ class PlanDefinition(models.Model):
     ]
 
     FEATURE_CHOICES = [
+        ('3 tareas diarias', '3 tareas diarias'),
+        ('5 tareas diarias', '5 tareas diarias'),
+        ('8 tareas diarias', '8 tareas diarias'),
+        ('12 tareas diarias', '12 tareas diarias'),
+        ('16 tareas diarias', '16 tareas diarias'),
+        ('Videos breves', 'Videos breves'),
+        ('3 videos al día', '3 videos al día'),
+        ('5 videos al día', '5 videos al día'),
+        ('8 videos al día', '8 videos al día'),
+        ('10 videos al día', '10 videos al día'),
+        ('Vigencia de 30 días', 'Vigencia de 30 días'),
         ('Más tareas diarias', 'Más tareas diarias'),
         ('Bonos mejorados', 'Bonos mejorados'),
         ('Acceso prioritario a bonos', 'Acceso prioritario a bonos'),

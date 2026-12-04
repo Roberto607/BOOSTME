@@ -25,6 +25,7 @@ from urllib import request as urllib_request, error as urllib_error
 import json
 import secrets
 from datetime import timedelta
+from decimal import Decimal
 
 try:
     from web3 import Web3
@@ -929,7 +930,7 @@ class DepositView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             user = request.user
-            boost_equiv = amount_usdt * 100  # 1 USDT = 100 Rise
+            boost_equiv = Decimal(str(amount_usdt)) * Transaction.CONVERSION_RATE
 
             with transaction.atomic():
                 # Actualizar cuenta y balance
@@ -1014,6 +1015,19 @@ class ActivatePlanView(APIView):
             user = request.user
             # Aceptar tanto 'plan' (frontend) como 'plan_name' (posible clientes)
             plan_name = request.data.get('plan') or request.data.get('plan_name') or 'Free'
+            if plan_name not in dict(UserPlan.PLAN_CHOICES):
+                return Response(
+                    {'error': 'El plan seleccionado no es válido.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            if plan_name != 'Free':
+                return Response(
+                    {
+                        'error': 'Los planes pagos están pausados hasta verificar el pago en el servidor.',
+                        'code': 'payment_verification_required',
+                    },
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE
+                )
             
             # Obtener o crear el UserPlan
             user_plan, created = UserPlan.objects.get_or_create(
@@ -1030,7 +1044,7 @@ class ActivatePlanView(APIView):
                 user_plan.is_active = True
                 user_plan.save()
             
-            # Activar el plan (esto generará las tareas automáticamente)
+            # Activate the plan; paid-plan tasks are generated when requested for the day.
             try:
                 user_plan.activate_plan()
             except Exception as exc:
@@ -1111,6 +1125,30 @@ class WithdrawView(APIView):
             network = (serializer.validated_data.get('network') or 'polygon').lower()
 
             user = request.user
+            if user.earned_boost <= Decimal('540.00'):
+                return Response({
+                    'error': 'Necesitas tener más de 540 Rise ganados para retirar.',
+                    'code': 'minimum_earned_balance'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            from referrals.models import ReferralSystem
+            last_withdrawal = Transaction.objects.filter(
+                user=user,
+                transaction_type='withdrawal',
+                tx_status__in=['pending_blockchain', 'confirmed'],
+            ).order_by('-created_at').first()
+            referral_query = ReferralSystem.objects.filter(referred_by=user)
+            if last_withdrawal:
+                referral_query = referral_query.filter(created_at__gt=last_withdrawal.created_at)
+            new_referrals = referral_query.count()
+            if new_referrals < 10:
+                return Response({
+                    'error': f'Necesitas 10 referidos nuevos desde tu último retiro. Tienes {new_referrals}.',
+                    'code': 'insufficient_new_referrals',
+                    'required_referrals': 10,
+                    'available_referrals': new_referrals
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             if not user.can_withdraw:
                 return Response({
                     'error': 'No tienes saldo disponible para retirar o alcanzaste el límite semanal',
@@ -1123,7 +1161,7 @@ class WithdrawView(APIView):
                     'code': 'insufficient_earned_boost'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            if user.current_week_withdrawn + boost_amount > user.weekly_limit:
+            if user.current_week_withdrawal_total + boost_amount > user.weekly_withdrawal_cap:
                 return Response({
                     'error': 'Límite semanal de retiro superado',
                     'code': 'weekly_limit_exceeded'
@@ -1195,7 +1233,7 @@ class WithdrawView(APIView):
                 'received_usdt': float(transaction.usdt_amount),
                 'tx_hash': transaction.tx_hash,
                 'wallet_balance_usdt': float(user.balance),
-                'current_week_withdrawn': float(user.current_week_withdrawn)
+                'current_week_withdrawn': float(user.current_week_withdrawal_total)
             }, status=status.HTTP_200_OK)
 
         except Exception as e:

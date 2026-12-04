@@ -48,8 +48,8 @@ class WithdrawSerializer(serializers.Serializer):
     
     def validate_boost_amount(self, value):
         """Valida el monto mínimo."""
-        if value < 100:  # Mínimo 1 USDT = 100 Rise
-            raise serializers.ValidationError("Monto mínimo: 100 Rise (1 USDT)")
+        if value < 100:
+            raise serializers.ValidationError("Monto mínimo: 100 Rise (0.25 USDT)")
         return value
 
 

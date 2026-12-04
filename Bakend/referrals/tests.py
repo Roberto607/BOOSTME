@@ -2,6 +2,7 @@ from django.test import TestCase
 from django.contrib.auth import get_user_model
 from referrals.models import ReferralSystem
 from referrals.serializers import ReferralSystemSerializer
+from rest_framework.test import APIClient
 
 
 class ReferralSerializerTests(TestCase):
@@ -19,3 +20,27 @@ class ReferralSerializerTests(TestCase):
 
         self.assertIn('can_withdraw', data)
         self.assertIsInstance(data['can_withdraw'], bool)
+
+
+class ReferralRegistrationTests(TestCase):
+    def test_referral_signup_creates_a_referral_record_for_withdrawal_eligibility(self):
+        User = get_user_model()
+        referrer = User.objects.create_user(
+            username='referrer-user',
+            email='referrer@example.com',
+            password='testpass123',
+        )
+        referrer_system = ReferralSystem.objects.create(user=referrer)
+        client = APIClient()
+
+        response = client.post('/api/referrals/register/', {
+            'username': 'new-referred-user',
+            'email': 'new-referred@example.com',
+            'password': 'testpass123',
+            'referral_code': referrer_system.referral_code,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        referred_user = User.objects.get(username='new-referred-user')
+        referral = ReferralSystem.objects.get(user=referred_user)
+        self.assertEqual(referral.referred_by, referrer)

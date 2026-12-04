@@ -2,30 +2,72 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from users.models import UserPlan
+from django.utils import timezone
 from .models import PlanDefinition
 
 
 class PlanDefinitionTests(TestCase):
     def test_plan_definition_can_be_created_with_admin_like_fields(self):
-        plan = PlanDefinition.objects.create(
+        plan, _ = PlanDefinition.objects.update_or_create(
             name='Starter',
-            slug='starter',
-            price=50,
-            is_free=False,
-            recommended=True,
-            description='Plan de crecimiento',
-            features=['Más tareas', 'Bonos mejorados'],
-            daily_tasks=15,
-            bonus_percentage=10,
-            weekly_withdrawal_limit=10,
-            min_referrals=5,
-            commission_percentage=10,
-            is_active=True,
+            defaults={
+                'slug': 'starter',
+                'price': 50,
+                'is_free': False,
+                'recommended': True,
+                'description': 'Plan de crecimiento',
+                'features': 'Más tareas\nBonos mejorados',
+                'daily_tasks': 15,
+                'bonus_percentage': 10,
+                'weekly_withdrawal_limit': 10,
+                'min_referrals': 5,
+                'commission_percentage': 10,
+                'is_active': True,
+            },
         )
 
         self.assertEqual(plan.name, 'Starter')
         self.assertEqual(plan.daily_tasks, 15)
         self.assertTrue(plan.recommended)
+
+    def test_monthly_plan_catalog_has_the_requested_prices_and_task_quotas(self):
+        expected = {
+            'Starter': ('7.00', 5),
+            'Pro': ('16.99', 8),
+            'Elite': ('23.99', 12),
+            'Max': ('30.99', 16),
+        }
+
+        for name, (price, daily_tasks) in expected.items():
+            plan = PlanDefinition.objects.get(name=name)
+            self.assertEqual(str(plan.price), price)
+            self.assertEqual(plan.daily_tasks, daily_tasks)
+            self.assertIn('Vigencia de 30 días', plan.features)
+
+        self.assertEqual(
+            PlanDefinition.objects.get(name='Max').weekly_withdrawal_limit,
+            1500,
+        )
+
+    def test_max_plan_activation_sets_the_monthly_task_quota_and_price(self):
+        User = get_user_model()
+        user = User.objects.create_user(
+            username='maxplanuser',
+            email='maxplan@example.com',
+            password='Password123!',
+        )
+        user_plan = user.user_plan
+        user_plan.plan_name = 'Max'
+        user_plan.is_active = True
+        user_plan.activate_plan()
+        user.refresh_from_db()
+        user_plan.refresh_from_db()
+
+        self.assertEqual(user_plan.daily_tasks, 16)
+        self.assertEqual(str(user_plan.price), '30.99')
+        self.assertEqual(user_plan.weekly_withdrawal_limit, 1500)
+        self.assertEqual(user.plan_name, 'Max')
+        self.assertGreater(user.plan_expiry_date, timezone.now())
 
 
 class UserPlanAdminDashboardTests(TestCase):

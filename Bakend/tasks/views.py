@@ -7,12 +7,18 @@ from .serializers import TaskSerializer, TaskCompletionSerializer
 from users.models import UserPlan
 from plan.models import PlanDefinition
 import random
+import logging
+import math
 from django.utils import timezone
+from django.db import transaction
 from django.conf import settings
 import os
 import json
 from urllib import parse
+from urllib import error as urllib_error
 import urllib.request as urllib_request
+
+logger = logging.getLogger(__name__)
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
@@ -21,6 +27,30 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Task.objects.filter(user=self.request.user, status='pending')
+
+    def save_survey_preferences(self, user, survey_responses):
+        preferred_task_types = []
+        response_values = [
+            str(value).strip().lower()
+            for value in survey_responses.values()
+            if value
+        ]
+        for value in response_values:
+            if 'video' in value:
+                preferred_task_types.append('video')
+            if 'recompensa' in value or 'reward' in value:
+                preferred_task_types.append('reward')
+            if 'referid' in value:
+                preferred_task_types.append('referral')
+            if 'objetivo' in value or 'meta' in value or 'progreso' in value:
+                preferred_task_types.append('goal')
+            if 'encuesta' in value or 'preferencia' in value or 'feedback' in value:
+                preferred_task_types.append('survey')
+        if preferred_task_types:
+            user.task_preferences = {
+                'preferred_task_types': list(dict.fromkeys(preferred_task_types))
+            }
+            user.save(update_fields=['task_preferences'])
 
     def get_adgate_tasks(self, plan_name):
         """Obtener tareas de AdGate según el plan del usuario."""
@@ -215,7 +245,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                     )
 
             if task.complete_task(watched_seconds=watched_seconds):
-                if task.task_type == 'video' and isinstance(request.data, dict):
+                if task.task_type == 'video' and request.user.plan_name == 'Free' and isinstance(request.data, dict):
                     cooldown_minutes = 3
                     video_task = self.get_youtube_video_task(request.user, query='BoostMe tutorial') or {
                         'task_type': 'video',
@@ -254,25 +284,9 @@ class TaskViewSet(viewsets.ModelViewSet):
                 if task.task_type == 'survey' and isinstance(request.data, dict):
                     survey_responses = request.data.get('survey_responses') or {}
                     if survey_responses:
-                        preferred_task_types = []
-                        response_values = [str(value).strip().lower() for value in survey_responses.values() if value]
-                        for value in response_values:
-                            if 'video' in value:
-                                preferred_task_types.append('video')
-                            if 'recompensa' in value or 'reward' in value:
-                                preferred_task_types.append('reward')
-                            if 'referid' in value:
-                                preferred_task_types.append('referral')
-                            if 'objetivo' in value or 'meta' in value or 'progreso' in value:
-                                preferred_task_types.append('goal')
-                            if 'encuesta' in value or 'preferencia' in value or 'feedback' in value:
-                                preferred_task_types.append('survey')
-                        if preferred_task_types:
-                            request.user.task_preferences = {
-                                'preferred_task_types': list(dict.fromkeys(preferred_task_types))
-                            }
-                            request.user.save(update_fields=['task_preferences'])
+                        self.save_survey_preferences(request.user, survey_responses)
 
+                if task.task_type == 'survey' and request.user.plan_name == 'Free' and isinstance(request.data, dict):
                     cooldown_minutes = 5
                     survey_task = self.get_platform_survey_task(request.user) or {
                         'task_type': 'survey',
@@ -358,11 +372,17 @@ class TaskViewSet(viewsets.ModelViewSet):
                 defaults={
                     'plan_name': 'Free',
                     'is_active': True,
-                    'daily_tasks': 10,
+                    'daily_tasks': 3,
                     'bonus_percentage': 0,
                     'weekly_withdrawal_limit': 5
                 }
             )
+
+            if not user_plan.is_active:
+                return Response(
+                    {'error': 'No tienes un plan activo.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
             
             # Verificar si hay tareas expiradas y eliminarlas
             Task.objects.filter(
@@ -402,8 +422,17 @@ class TaskViewSet(viewsets.ModelViewSet):
             if os.getenv('DISABLE_AUTO_TASKS', '0').lower() in ('1', 'true', 'yes'):
                 should_generate_free_tasks = False
             
-            # Si es nuevo o faltan tareas importantes, generarlas
-            if should_generate_free_tasks:
+            if user_plan.plan_name != 'Free':
+                today = timezone.localdate()
+                if user_plan.daily_tasks_generated_on != today:
+                    generated_tasks = self.generate_plan_daily_tasks(request.user, user_plan)
+                    Task.objects.filter(
+                        user=request.user,
+                        status='pending',
+                    ).exclude(pk__in=[task.pk for task in generated_tasks]).delete()
+                    user_plan.daily_tasks_generated_on = today
+                    user_plan.save(update_fields=['daily_tasks_generated_on'])
+            elif should_generate_free_tasks:
                 self.generate_free_tasks(request.user)
             
             # Obtener las tareas
@@ -549,13 +578,188 @@ class TaskViewSet(viewsets.ModelViewSet):
         except Exception:
             return None
 
+    def get_youtube_video_tasks(self, user, count):
+        """Fetches several distinct videos with one search and one details request."""
+        api_key = getattr(settings, 'YOUTUBE_API_KEY', None)
+        if count <= 0:
+            return []
+        if not api_key:
+            raise RuntimeError('La API de YouTube no está configurada para generar las tareas de video.')
+
+        used_video_ids = {
+            task.content_data.get('video_id')
+            for task in Task.objects.filter(user=user, task_type='video')
+            if isinstance(task.content_data, dict) and task.content_data.get('video_id')
+        }
+
+        try:
+            search_url = (
+                'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video'
+                f'&maxResults={min(50, max(10, count * 2))}'
+                f'&q={parse.quote(random.choice(["BoostMe tutorial", "motivational short", "productivity tips video"]))}'
+                f'&key={api_key}'
+            )
+            with urllib_request.urlopen(search_url, timeout=10) as response:
+                search_data = json.load(response)
+
+            candidates = [
+                item for item in (search_data.get('items') or [])
+                if item.get('id', {}).get('videoId')
+                and item['id']['videoId'] not in used_video_ids
+            ]
+            video_ids = [item['id']['videoId'] for item in candidates]
+            if not video_ids:
+                return []
+
+            details_url = (
+                'https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet'
+                f'&id={",".join(video_ids)}&key={api_key}'
+            )
+            with urllib_request.urlopen(details_url, timeout=10) as response:
+                details_data = json.load(response)
+
+            videos = []
+            for item in details_data.get('items') or []:
+                video_id = item.get('id')
+                duration = self.parse_iso8601_duration(
+                    item.get('contentDetails', {}).get('duration')
+                )
+                if not video_id or not duration:
+                    continue
+
+                title = item.get('snippet', {}).get('title') or 'Video recomendado'
+                url = f'https://www.youtube.com/watch?v={video_id}'
+                required_seconds = min(duration, 45)
+                videos.append({
+                    'task_type': 'video',
+                    'description': 'Mira este video breve para completar tu tarea diaria.',
+                    'boost_reward': 4.00,
+                    'content_type': 'video',
+                    'content_url': url,
+                    'content_data': {
+                        'duration': required_seconds,
+                        'original_duration': duration,
+                        'platform': 'YouTube',
+                        'video_id': video_id,
+                        'title': title,
+                    },
+                    'action_type': 'watch',
+                    'action_url': url,
+                    'simulated_action': 'video',
+                    'simulated_content': title,
+                })
+                if len(videos) >= count:
+                    break
+            return videos
+        except (urllib_error.URLError, TimeoutError, ValueError, KeyError) as error:
+            logger.exception('Error fetching daily YouTube videos for user %s', user.pk)
+            raise RuntimeError('No se pudieron obtener videos de YouTube para las tareas de hoy.') from error
+
+    def generate_plan_daily_tasks(self, user, user_plan):
+        """Generate the configured daily quota, with videos as the majority task type."""
+        quota = max(1, user_plan.daily_tasks)
+        video_count = min(quota, math.ceil(quota * 0.6))
+        video_tasks = self.get_youtube_video_tasks(user, video_count)
+        if len(video_tasks) < video_count:
+            raise RuntimeError(
+                f'YouTube solo devolvió {len(video_tasks)} de {video_count} videos necesarios para el plan de hoy.'
+            )
+
+        plan_definition = PlanDefinition.objects.filter(
+            name=user_plan.plan_name,
+            is_active=True,
+        ).first()
+        configured_types = [
+            line.strip()
+            for line in (plan_definition.task_types or '').splitlines()
+            if line.strip()
+        ] if plan_definition else []
+        non_video_types = [
+            task_type for task_type in configured_types
+            if task_type != 'video' and task_type in ('survey', 'referral', 'review', 'dashboard')
+        ] or ['survey', 'referral', 'review', 'dashboard']
+
+        remaining_count = quota - video_count
+        non_video_tasks = []
+        for index in range(remaining_count):
+            task_type = non_video_types[index % len(non_video_types)]
+            if task_type == 'survey':
+                task_data = self.get_platform_survey_task(user) or {
+                    'task_type': 'survey',
+                    'description': 'Completa una encuesta breve de RiseMe.',
+                    'boost_reward': 6.00,
+                    'content_type': 'survey',
+                    'content_data': {},
+                    'action_type': 'survey',
+                }
+            elif task_type == 'referral':
+                task_data = {
+                    'task_type': 'referral',
+                    'description': 'Invita a 5 personas con tu enlace de referidos.',
+                    'boost_reward': 8.00,
+                    'content_type': 'text',
+                    'content_data': {'required_referrals': 5},
+                    'action_type': 'referral',
+                }
+            elif task_type == 'review':
+                task_data = {
+                    'task_type': 'review',
+                    'description': 'Activa un objetivo y registra tu avance.',
+                    'boost_reward': 8.00,
+                    'content_type': 'text',
+                    'action_type': 'goal',
+                }
+            else:
+                task_data = {
+                    'task_type': 'dashboard',
+                    'description': 'Revisa tu panel y el progreso de tu cuenta.',
+                    'boost_reward': 4.00,
+                    'content_type': 'text',
+                    'action_type': 'dashboard',
+                }
+            non_video_tasks.append(task_data)
+
+        expires_at = timezone.now() + timezone.timedelta(days=1)
+        with transaction.atomic():
+            return [
+                Task.objects.create(
+                    user=user,
+                    task_type=task_data['task_type'],
+                    boost_reward=task_data['boost_reward'],
+                    description=task_data['description'],
+                    content_type=task_data.get('content_type'),
+                    content_url=task_data.get('content_url'),
+                    content_data=task_data.get('content_data', {}),
+                    action_type=task_data.get('action_type', task_data['task_type']),
+                    action_url=task_data.get('action_url', task_data.get('content_url')),
+                    simulated_action=task_data.get('simulated_action', task_data['task_type']),
+                    simulated_content=task_data.get('simulated_content', ''),
+                    expires_at=expires_at,
+                )
+                for task_data in video_tasks + non_video_tasks
+            ]
+
     @action(detail=False, methods=['post'])
     def generate_daily(self, request):
         """Generar nuevas tareas diarias."""
         try:
             user_plan = UserPlan.objects.get(user=request.user)
             if user_plan.is_active:
-                self.generate_free_tasks(request.user)
+                today = timezone.localdate()
+                if user_plan.plan_name == 'Free':
+                    self.generate_free_tasks(request.user)
+                elif user_plan.daily_tasks_generated_on != today:
+                    generated_tasks = self.generate_plan_daily_tasks(request.user, user_plan)
+                    request.user.tasks.filter(
+                        status='pending',
+                    ).exclude(pk__in=[task.pk for task in generated_tasks]).delete()
+                    user_plan.daily_tasks_generated_on = today
+                    user_plan.save(update_fields=['daily_tasks_generated_on'])
+                else:
+                    return Response(
+                        {'message': 'Las tareas de hoy ya están generadas.'},
+                        status=status.HTTP_200_OK
+                    )
                 return Response({'message': 'Tareas diarias generadas'})
             return Response(
                 {'error': 'No tienes un plan activo'},

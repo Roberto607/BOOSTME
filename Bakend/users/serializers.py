@@ -1,9 +1,11 @@
 from rest_framework import serializers
 from .models import User, UserPlan, Transaction
+from referrals.models import ReferralSystem
 from django.utils import timezone
 from django.contrib.auth import authenticate  # ← Importar authenticate aquí
 from django.conf import settings
 import re
+from decimal import Decimal
 
 class UserPlanSerializer(serializers.ModelSerializer):
     class Meta:
@@ -21,6 +23,9 @@ class UserPlanSerializer(serializers.ModelSerializer):
 
 class UserSerializer(serializers.ModelSerializer):
     user_plan = UserPlanSerializer(read_only=True)
+    referral_code = serializers.SerializerMethodField()
+    weekly_limit = serializers.SerializerMethodField()
+    current_week_withdrawn = serializers.SerializerMethodField()
     total_boost = serializers.SerializerMethodField()
     photo_url = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
@@ -60,6 +65,7 @@ class UserSerializer(serializers.ModelSerializer):
             'is_active',
             'plan_name',
             'plan_expiry_date',
+            'referral_code',
 
             'user_plan'
         ]
@@ -87,6 +93,16 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_is_verified(self, obj):
         return obj.is_verified
+
+    def get_referral_code(self, obj):
+        referral_system, _ = ReferralSystem.objects.get_or_create(user=obj)
+        return referral_system.referral_code
+
+    def get_weekly_limit(self, obj):
+        return obj.weekly_withdrawal_cap
+
+    def get_current_week_withdrawn(self, obj):
+        return obj.current_week_withdrawal_total
 
     def get_photo_url(self, obj):
         if obj.photo:
@@ -162,10 +178,11 @@ class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
     password2 = serializers.CharField(write_only=True)
     accepted_terms = serializers.BooleanField(write_only=True, required=True)
+    referral_code = serializers.CharField(max_length=20, required=False, allow_blank=True, write_only=True)
 
     class Meta:
         model = User
-        fields = ('first_name', 'last_name', 'email', 'password', 'password2', 'accepted_terms')
+        fields = ('first_name', 'last_name', 'email', 'password', 'password2', 'accepted_terms', 'referral_code')
 
     def validate_accepted_terms(self, value):
         if not value:
@@ -192,9 +209,21 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Ya existe una cuenta con este email.')
         return normalized_email
 
+    def validate_referral_code(self, value):
+        referral_code = value.strip().upper()
+        if referral_code and not ReferralSystem.objects.filter(referral_code=referral_code).exists():
+            raise serializers.ValidationError('El código de referido no es válido.')
+        return referral_code
+
     def create(self, validated_data):
         validated_data.pop('password2')
         validated_data.pop('accepted_terms')
+        referral_code = validated_data.pop('referral_code', '')
+        referrer_system = None
+        if referral_code:
+            referrer_system = ReferralSystem.objects.select_related('user').get(
+                referral_code=referral_code
+            )
         validated_data['username'] = generate_registration_username(validated_data['email'])
         try:
             # Intentar crear el usuario usando create_user estándar
@@ -212,7 +241,6 @@ class RegisterSerializer(serializers.ModelSerializer):
                 wallet_address=None,
                 wallet_network=None,
             )
-            return user
         except RecursionError as e:
             # Si hay recursión, intentar crear el usuario de forma manual
             user = User(
@@ -230,7 +258,18 @@ class RegisterSerializer(serializers.ModelSerializer):
             )
             user.set_password(validated_data['password'])
             user.save()
-            return user
+
+        user_referral_system, referral_created = ReferralSystem.objects.get_or_create(
+            user=user,
+            defaults={'referred_by': referrer_system.user if referrer_system else None},
+        )
+        if referrer_system and user_referral_system.referred_by_id != referrer_system.user_id:
+            user_referral_system.referred_by = referrer_system.user
+            user_referral_system.save(update_fields=['referred_by', 'updated_at'])
+        if referrer_system and referral_created:
+            referrer_system.referral_count += 1
+            referrer_system.save(update_fields=['referral_count', 'updated_at'])
+        return user
 
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
@@ -280,9 +319,13 @@ class ActivatePlanSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
 
     def validate_plan(self, value):
-        valid_plans = ['Free', 'Starter', 'Pro', 'Elite']
+        valid_plans = ['Free', 'Starter', 'Pro', 'Elite', 'Max']
         if value not in valid_plans:
             raise serializers.ValidationError("Plan no válido")
+        if value != 'Free':
+            raise serializers.ValidationError(
+                'Los planes pagos están pausados hasta verificar el pago en el servidor.'
+            )
         return value
 
     def validate(self, data):
@@ -314,9 +357,10 @@ class ActivatePlanSerializer(serializers.Serializer):
         # Configuración de planes
         plans_config = {
             'Free': {'daily_tasks': 3, 'bonus': 0, 'weekly_limit': 5},
-            'Starter': {'daily_tasks': 5, 'bonus': 10, 'weekly_limit': 10},
-            'Pro': {'daily_tasks': 10, 'bonus': 20, 'weekly_limit': 20},
-            'Elite': {'daily_tasks': 20, 'bonus': 25, 'weekly_limit': 40}
+            'Starter': {'daily_tasks': 5, 'bonus': 5, 'weekly_limit': 50},
+            'Pro': {'daily_tasks': 8, 'bonus': 10, 'weekly_limit': 200},
+            'Elite': {'daily_tasks': 12, 'bonus': 20, 'weekly_limit': 1000},
+            'Max': {'daily_tasks': 16, 'bonus': 25, 'weekly_limit': 1500}
         }
 
         # Actualizar plan
@@ -327,16 +371,18 @@ class ActivatePlanSerializer(serializers.Serializer):
         user_plan.weekly_withdrawal_limit = config['weekly_limit']
         user_plan.price = amount
         user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = None
         user_plan.updated_at = timezone.now()
 
         # Activar cuenta
         user.has_financial_activation = True
         user.is_active = True
+        user.plan_name = plan_name
 
         # Boost para planes pagos
-        boost_added = 0
+        boost_added = Decimal('0')
         if amount > 0:
-            boost_added = amount * 100
+            boost_added = amount * Transaction.CONVERSION_RATE
             user.purchased_boost += boost_added
             user.boost_balance += boost_added
             Transaction.objects.create(

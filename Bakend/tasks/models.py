@@ -151,7 +151,8 @@ class Task(models.Model):
                 'Free': 0.05,
                 'Starter': 0.10,
                 'Pro': 0.15,
-                'Elite': 0.20
+                'Elite': 0.20,
+                'Max': 0.25
             }
             
             commission_rate = commission_rates.get(referrer.plan_name, 0.05)
@@ -173,7 +174,7 @@ class Task(models.Model):
             Transaction.objects.create(
                 user=referrer,
                 transaction_type='referral',
-                usdt_amount=referral_earning / 10,  # Convertir Rise a USDT
+                usdt_amount=referral_earning / float(Transaction.CONVERSION_RATE),
                 status='completed'
             )
         

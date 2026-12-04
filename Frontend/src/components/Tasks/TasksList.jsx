@@ -310,8 +310,8 @@ const TasksList = () => {
 
       const planData = {
         name: response?.plan_info?.name || user?.plan_name || 'Free',
-        dailyTasks: response?.plan_info?.daily_tasks || (user?.plan_name === 'Starter' ? 5 : user?.plan_name === 'Pro' ? 10 : user?.plan_name === 'Elite' ? 20 : 6),
-        bonus: response?.plan_info?.bonus_percentage ?? (user?.plan_name === 'Starter' ? 10 : user?.plan_name === 'Pro' ? 20 : user?.plan_name === 'Elite' ? 25 : 0),
+        dailyTasks: response?.plan_info?.daily_tasks ?? ({ Starter: 5, Pro: 8, Elite: 12, Max: 16 }[user?.plan_name] || 3),
+        bonus: response?.plan_info?.bonus_percentage ?? ({ Starter: 5, Pro: 10, Elite: 20, Max: 25 }[user?.plan_name] || 0),
         features: Array.isArray(response?.plan_info?.features) ? response.plan_info.features : [],
         taskTypes: Array.isArray(response?.plan_info?.task_types) ? response.plan_info.task_types : []
       };

@@ -86,7 +86,8 @@ class ReferralSystemViewSet(viewsets.ModelViewSet):
             'Free': 0.05,
             'Starter': 0.10,
             'Pro': 0.15,
-            'Elite': 0.20
+            'Elite': 0.20,
+            'Max': 0.25
         }
         return commission_rates.get(plan_name, 0.05)
 
@@ -257,11 +258,10 @@ class ReferralRegistrationViewSet(viewsets.ViewSet):
             # Establecer la contraseña por separado
             user.set_password(password)
             user.save()
+            user_referral_system, _ = ReferralSystem.objects.get_or_create(user=user)
 
             # Asignar referido si hay código
             if referrer:
-                # Obtener el ReferralSystem que ya fue creado por el save del modelo User
-                user_referral_system = user.referral_system
                 user_referral_system.referred_by = referrer
                 user_referral_system.save()
                 

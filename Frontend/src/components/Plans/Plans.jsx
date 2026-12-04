@@ -186,7 +186,7 @@ const Plans = () => {
     setMessage("");
 
     if (!normalizedPlan.isFree) {
-      setSelectedPlan(normalizedPlan);
+      setError("Los planes pagos están temporalmente desactivados hasta que el servidor pueda verificar los pagos.");
       return;
     }
 
@@ -210,6 +210,12 @@ const Plans = () => {
     setError("");
     setMessage("");
 
+    if (!selectedPlan.isFree) {
+      setError("Los planes pagos están temporalmente desactivados hasta que el servidor pueda verificar los pagos.");
+      setIsLoading(false);
+      return;
+    }
+
     if (!isAuthenticated || !user) {
       setIsLoading(false);
       navigate('/login', { state: { from: '/deposit' } });
@@ -223,7 +229,7 @@ const Plans = () => {
     }
 
     if (!selectedPlan.isFree) {
-      const success = await transferUSDT(selectedPlan.price / 10);
+      const success = await transferUSDT(selectedPlan.price);
       if (!success) return setIsLoading(false);
     }
 
@@ -275,6 +281,12 @@ const Plans = () => {
           <h1 className="mb-6 text-center text-2xl font-bold text-[var(--brand-900)]">
             Selecciona tu Plan
           </h1>
+          <p className="mx-auto mb-6 max-w-3xl text-center text-sm text-slate-600">
+            Los planes pagos duran 30 días. Las recompensas dependen de las tareas completadas; no se garantiza un rendimiento fijo.
+          </p>
+          <p className="mx-auto mb-6 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900" role="status">
+            Las activaciones pagadas están pausadas temporalmente mientras se implementa la verificación del pago en el servidor. No envíes USDT por estos planes.
+          </p>
 
           {error && (
             <p className="mx-auto mb-4 max-w-2xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
@@ -315,8 +327,11 @@ const Plans = () => {
                 </div>
 
                 <h3 className="text-lg font-bold mb-2">{plan.name}</h3>
-                <p className="text-2xl font-bold text-blue-600 mb-4">
-                  {plan.is_free ? "GRATIS" : `${Number(plan.price || 0)} USDT`}
+                <p className="text-2xl font-bold text-blue-600 mb-2">
+                  {plan.is_free ? "GRATIS" : `${Number(plan.price || 0)} USDT / 30 días`}
+                </p>
+                <p className="mb-4 text-sm font-medium text-slate-600">
+                  {Number(plan.daily_tasks || 0)} tareas diarias
                 </p>
 
                 <ul className="space-y-2 mb-6">
@@ -328,8 +343,12 @@ const Plans = () => {
                   ))}
                 </ul>
 
-                <button className="catalog-card-action flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800">
-                  Seleccionar <ArrowRight className="w-5 h-5" />
+                <button
+                  disabled={!plan.is_free}
+                  className="catalog-card-action flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {plan.is_free ? 'Seleccionar' : 'Temporalmente no disponible'}
+                  {plan.is_free && <ArrowRight className="w-5 h-5" />}
                 </button>
               </div>
             ))}

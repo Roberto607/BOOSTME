@@ -6,6 +6,7 @@ from tasks.models import Task
 from tasks.views import TaskViewSet
 from plan.models import PlanDefinition
 from django.utils import timezone
+from unittest.mock import patch
 
 User = get_user_model()
 
@@ -45,18 +46,20 @@ class TaskFlowTests(TestCase):
         self.assertTrue(any(task_type in ['video', 'survey', 'referral', 'review'] for task_type in task_types))
 
     def test_daily_tasks_response_includes_plan_task_types(self):
-        PlanDefinition.objects.create(
+        PlanDefinition.objects.update_or_create(
             name='Free',
-            slug='free',
-            price=0,
-            is_free=True,
-            recommended=False,
-            is_active=True,
-            task_types='profile\nreferral\ndashboard',
-            features='Más tareas diarias\nBonos mejorados',
-            daily_tasks=6,
-            bonus_percentage=0,
-            weekly_withdrawal_limit=5
+            defaults={
+                'slug': 'free',
+                'price': 0,
+                'is_free': True,
+                'recommended': False,
+                'is_active': True,
+                'task_types': 'profile\nreferral\ndashboard',
+                'features': 'Más tareas diarias\nBonos mejorados',
+                'daily_tasks': 6,
+                'bonus_percentage': 0,
+                'weekly_withdrawal_limit': 5,
+            },
         )
 
         response = self.client.get('/api/tasks/tasks/daily_tasks/')
@@ -65,6 +68,75 @@ class TaskFlowTests(TestCase):
         self.assertIn('plan_info', payload)
         self.assertIn('task_types', payload['plan_info'])
         self.assertListEqual(payload['plan_info']['task_types'], ['profile', 'referral', 'dashboard'])
+
+    @patch('tasks.views.TaskViewSet.get_youtube_video_tasks')
+    def test_paid_plan_daily_quota_refreshes_once_per_day_with_videos_as_the_majority(self, get_videos):
+        self.user.plan_name = 'Pro'
+        self.user.save(update_fields=['plan_name'])
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Pro'
+        user_plan.daily_tasks = 8
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = None
+        user_plan.save()
+        get_videos.side_effect = lambda _user, count: [
+            {
+                'task_type': 'video',
+                'description': 'Video diario',
+                'boost_reward': 4,
+                'content_type': 'video',
+                'content_url': f'https://www.youtube.com/watch?v=video{index}',
+                'content_data': {'duration': 30, 'video_id': f'video{index}'},
+                'action_type': 'watch',
+            }
+            for index in range(count)
+        ]
+
+        first_response = self.client.get('/api/tasks/tasks/daily_tasks/')
+        self.assertEqual(first_response.status_code, 200)
+        first_tasks = first_response.json()['tasks']
+        self.assertEqual(len(first_tasks), 8)
+        self.assertEqual(sum(task['task_type'] == 'video' for task in first_tasks), 5)
+
+        second_response = self.client.get('/api/tasks/tasks/daily_tasks/')
+        self.assertEqual(second_response.status_code, 200)
+        self.assertEqual(len(second_response.json()['tasks']), 8)
+        self.assertEqual(get_videos.call_count, 1)
+
+        user_plan.refresh_from_db()
+        user_plan.daily_tasks_generated_on = timezone.localdate() - timezone.timedelta(days=1)
+        user_plan.save(update_fields=['daily_tasks_generated_on'])
+        next_day_response = self.client.get('/api/tasks/tasks/daily_tasks/')
+
+        self.assertEqual(next_day_response.status_code, 200)
+        self.assertEqual(len(next_day_response.json()['tasks']), 8)
+        self.assertEqual(get_videos.call_count, 2)
+
+    @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
+    def test_paid_plan_keeps_previous_tasks_when_youtube_cannot_fill_video_quota(self, get_videos):
+        self.user.plan_name = 'Pro'
+        self.user.save(update_fields=['plan_name'])
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Pro'
+        user_plan.daily_tasks = 8
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = timezone.localdate() - timezone.timedelta(days=1)
+        user_plan.save()
+        existing_task = Task.objects.create(
+            user=self.user,
+            task_type='video',
+            description='Tarea pendiente anterior',
+        )
+
+        response = self.client.get('/api/tasks/tasks/daily_tasks/')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('videos necesarios', response.json()['error'])
+        existing_task.refresh_from_db()
+        self.assertEqual(existing_task.status, 'pending')
+        user_plan.refresh_from_db()
+        self.assertNotEqual(user_plan.daily_tasks_generated_on, timezone.localdate())
+        get_videos.assert_called_once()
 
     def test_profile_task_is_not_generated_when_profile_is_already_complete(self):
         self.user.bio = 'Perfil ya completo'

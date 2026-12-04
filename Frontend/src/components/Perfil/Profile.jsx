@@ -140,7 +140,11 @@ const Profile = () => {
 
   const handleCopyReferralLink = async () => {
     if (!user) return;
-    const referralLink = `${window.location.origin}/register?ref=${user.username || user.id}`;
+    if (!referralLink) {
+      setCopyMessage('No se pudo generar el enlace de referido');
+      setTimeout(() => setCopyMessage(''), 2000);
+      return;
+    }
     try {
       await navigator.clipboard.writeText(referralLink);
       setCopyMessage('Enlace copiado');
@@ -152,7 +156,9 @@ const Profile = () => {
   };
 
   const formatNumber = (value) => Number(value || 0).toLocaleString('es-ES');
-  const referralLink = user ? `${window.location.origin}/register?ref=${user.username || user.id}` : '';
+  const referralLink = user?.referral_code
+    ? `${window.location.origin}/register?ref=${encodeURIComponent(user.referral_code)}`
+    : '';
 
   return (
     <div className="min-h-screen bg-gray-50 px-3 sm:px-6 lg:px-10 py-6">

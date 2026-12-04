@@ -71,7 +71,8 @@ class ReferralSystemSerializer(serializers.ModelSerializer):
             'Free': 0.05,
             'Starter': 0.10,
             'Pro': 0.15,
-            'Elite': 0.20
+            'Elite': 0.20,
+            'Max': 0.25
         }
         user = getattr(obj, 'user', None)
         plan_name = getattr(user, 'plan_name', None)

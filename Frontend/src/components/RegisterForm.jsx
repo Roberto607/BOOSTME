@@ -6,6 +6,7 @@ import { API_BASE_URL } from "../Base";
 const RegisterForm = () => {
     const navigate = useNavigate();
     const { user, updateAuthState } = useAuth();
+    const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim() || "";
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -72,7 +73,8 @@ const RegisterForm = () => {
                     email: email.trim().toLowerCase(),
                     password,
                     password2: confirmPassword,
-                    accepted_terms: acceptedTerms
+                    accepted_terms: acceptedTerms,
+                    referral_code: referralCode
                 }),
                 credentials: 'include' // Importante para manejar cookies
             });

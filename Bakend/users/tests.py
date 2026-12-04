@@ -10,7 +10,8 @@ from rest_framework.test import APIRequestFactory, APIClient, force_authenticate
 from unittest.mock import patch
 
 from users.views import ProfileView
-from users.models import AdminNotification
+from users.models import AdminNotification, Transaction
+from referrals.models import ReferralSystem
 from Bakend import settings as backend_settings
 
 
@@ -241,6 +242,139 @@ class LogoutViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.cookies['access']['max-age'], 0)
         self.assertEqual(response.cookies['refresh']['max-age'], 0)
+
+
+class WithdrawalRulesTests(TestCase):
+    def setUp(self):
+        self.User = get_user_model()
+        self.user = self.User.objects.create_user(
+            username='withdrawaluser',
+            email='withdrawal@example.com',
+            password='Password123!',
+            is_email_verified=False,
+            has_financial_activation=True,
+        )
+        self.user.earned_boost = 541
+        self.user.boost_balance = 541
+        self.user.weekly_limit = 100
+        self.user.save()
+        self.user.user_plan.weekly_withdrawal_limit = 100
+        self.user.user_plan.save(update_fields=['weekly_withdrawal_limit'])
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.withdrawal_data = {
+            'boost_amount': 100,
+            'wallet_address': '0x' + ('1' * 40),
+            'network': 'polygon',
+        }
+
+    def add_referrals(self, count):
+        for index in range(count):
+            referred_user = self.User.objects.create_user(
+                username=f'withdrawalref{index}',
+                email=f'withdrawalref{index}@example.com',
+                password='Password123!',
+            )
+            ReferralSystem.objects.create(user=referred_user, referred_by=self.user)
+
+    def test_withdrawal_requires_more_than_540_earned_rise(self):
+        self.user.earned_boost = 540
+        self.user.save(update_fields=['earned_boost'])
+
+        response = self.client.post('/api/users/withdraw/', self.withdrawal_data, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['code'], 'minimum_earned_balance')
+
+    def test_weekly_withdrawal_total_resets_at_the_start_of_a_new_week(self):
+        old_withdrawal = Transaction.objects.create(
+            user=self.user,
+            transaction_type='withdrawal',
+            boost_amount=100,
+            tx_status='confirmed',
+        )
+        old_withdrawal.created_at = timezone.now() - timedelta(days=7)
+        old_withdrawal.save(update_fields=['created_at'])
+        self.user.current_week_withdrawn = 100
+        self.user.save(update_fields=['current_week_withdrawn'])
+
+        self.assertEqual(self.user.current_week_withdrawal_total, 0)
+        self.assertTrue(self.user.can_withdraw)
+
+    def test_withdrawal_requires_ten_new_referrals_after_last_withdrawal(self):
+        self.add_referrals(10)
+        Transaction.objects.create(
+            user=self.user,
+            transaction_type='withdrawal',
+            boost_amount=100,
+            tx_hash='0x' + ('a' * 64),
+            tx_status='pending_blockchain',
+        )
+
+        response = self.client.post('/api/users/withdraw/', self.withdrawal_data, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['code'], 'insufficient_new_referrals')
+
+    def test_withdrawal_does_not_require_verified_email_and_uses_updated_conversion(self):
+        self.add_referrals(10)
+
+        def complete_withdrawal(transaction):
+            transaction.usdt_amount = transaction.convert_boost_to_usdt()
+            transaction.tx_hash = '0x' + ('b' * 64)
+            transaction.tx_status = 'pending_blockchain'
+            return True
+
+        with patch.object(Transaction, 'complete_withdrawal', complete_withdrawal), patch('users.views.Thread'):
+            response = self.client.post('/api/users/withdraw/', self.withdrawal_data, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['received_usdt'], 0.25)
+        self.assertFalse(self.user.is_email_verified)
+
+    def test_conversion_is_400_rise_per_usdt(self):
+        transaction = Transaction(boost_amount=100)
+
+        self.assertEqual(transaction.convert_boost_to_usdt(), 0.25)
+
+    def test_paid_plan_activation_is_paused_until_backend_payment_verification(self):
+        response = self.client.post(
+            '/api/users/activate-plan/',
+            {'plan': 'Max'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data['code'], 'payment_verification_required')
+        self.assertEqual(self.user.user_plan.plan_name, 'Free')
+
+
+class RegisterReferralTests(TestCase):
+    def test_registration_link_records_the_referrer(self):
+        User = get_user_model()
+        referrer = User.objects.create_user(
+            username='registration-referrer',
+            email='registration-referrer@example.com',
+            password='Password123!',
+        )
+        referral_system = ReferralSystem.objects.create(user=referrer)
+        client = APIClient()
+
+        response = client.post('/api/users/register/', {
+            'first_name': 'New',
+            'last_name': 'Member',
+            'email': 'new-member@example.com',
+            'password': 'Password123!',
+            'password2': 'Password123!',
+            'accepted_terms': True,
+            'referral_code': referral_system.referral_code,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        referred_user = User.objects.get(email='new-member@example.com')
+        self.assertEqual(referred_user.referral_system.referred_by, referrer)
+        referral_system.refresh_from_db()
+        self.assertEqual(referral_system.referral_count, 1)
 
 
 class AdminNotificationTests(TestCase):

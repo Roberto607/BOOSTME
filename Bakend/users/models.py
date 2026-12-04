@@ -61,6 +61,23 @@ class User(AbstractUser):
         return self.purchased_boost + self.earned_boost
 
     @property
+    def weekly_withdrawal_cap(self):
+        try:
+            return self.user_plan.weekly_withdrawal_limit
+        except UserPlan.DoesNotExist:
+            return self.weekly_limit
+
+    @property
+    def current_week_withdrawal_total(self):
+        today = timezone.localdate()
+        week_start = today - timezone.timedelta(days=today.weekday())
+        return self.transactions.filter(
+            transaction_type='withdrawal',
+            tx_status__in=['pending_blockchain', 'confirmed'],
+            created_at__date__gte=week_start,
+        ).aggregate(total=models.Sum('boost_amount'))['total'] or Decimal('0.00')
+
+    @property
     def can_withdraw(self):
         # No permitir retiros si el plan expiró y no tiene activación financiera (pago)
         not_expired = True
@@ -72,7 +89,7 @@ class User(AbstractUser):
 
         return (
             self.earned_boost > 0 and
-            self.current_week_withdrawn < self.weekly_limit and
+            self.current_week_withdrawal_total < self.weekly_withdrawal_cap and
             (not_expired or self.has_financial_activation)
         )
 
@@ -144,8 +161,8 @@ class Transaction(models.Model):
     # 🪙 Monto en Rise (para conversiones o tareas)
     boost_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
 
-    # 🧾 Tasa de conversión fija (1 USDT = 100 Rise)
-    CONVERSION_RATE = Decimal('100.00')
+    # 1 USDT = 400 Rise (100 Rise = 0.25 USDT).
+    CONVERSION_RATE = Decimal('400.00')
 
     created_at = models.DateTimeField(default=timezone.now)
     description = models.TextField(blank=True, null=True)
@@ -173,7 +190,7 @@ class Transaction(models.Model):
         return f"{self.user.username} - {self.transaction_type} ({self.status})"
 
     def convert_usdt_to_boost(self):
-        """Convierte USDT a Rise usando la tasa fija 1 USDT = 100 Rise."""
+        """Convierte USDT a Rise usando la tasa fija 1 USDT = 400 Rise."""
         # Asegurar que trabajamos con Decimal para evitar TypeError
         try:
             usdt = Decimal(str(self.usdt_amount))
@@ -296,7 +313,7 @@ class Transaction(models.Model):
         # Actualizar balances del usuario
         user.boost_balance -= boost_dec
         user.earned_boost -= boost_dec
-        user.current_week_withdrawn += boost_dec
+        user.current_week_withdrawn = user.current_week_withdrawal_total + boost_dec
         user.balance += usdt_amount
 
         self.boost_amount = boost_dec
@@ -319,6 +336,7 @@ class UserPlan(models.Model):
         ('Starter', 'Starter'),
         ('Pro', 'Pro'),
         ('Elite', 'Elite'),
+        ('Max', 'Max'),
     ]
 
     user = models.OneToOneField(
@@ -332,6 +350,7 @@ class UserPlan(models.Model):
     weekly_withdrawal_limit = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('5.00'))
     price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     is_active = models.BooleanField(default=False)
+    daily_tasks_generated_on = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -341,59 +360,37 @@ class UserPlan(models.Model):
     def __str__(self):
         return f"{self.user.username} - {self.plan_name}"
 
-    def generate_daily_tasks(self):
-        """Genera las tareas diarias según el plan del usuario."""
-        if not self.is_active:
-            return
-
-        # Eliminar tareas pendientes antiguas
-        self.user.tasks.filter(status='pending').delete()
-
-        # Tipos de tareas y sus recompensas
-        task_types = [
-            {'type': 'like', 'reward': 2.00, 'description': 'Dar like a una publicación'},
-            {'type': 'follow', 'reward': 3.00, 'description': 'Seguir una cuenta'},
-            {'type': 'video', 'reward': 2.00, 'description': 'Ver un video'},
-            {'type': 'survey', 'reward': 5.00, 'description': 'Completar encuesta'},
-            {'type': 'review', 'reward': 4.00, 'description': 'Escribir una reseña'}
-        ]
-
-        # Crear nuevas tareas según el plan
-        from tasks.models import Task
-        from django.utils import timezone
-        import random
-
-        for i in range(self.daily_tasks):
-            task_type = random.choice(task_types)
-            Task.objects.create(
-                user=self.user,
-                task_type=task_type['type'],
-                boost_reward=task_type['reward'],
-                description=task_type['description'],
-                expires_at=timezone.now() + timezone.timedelta(days=1)
-            )
-
     def activate_plan(self):
         """Activa el plan y establece la fecha de expiración."""
         self.is_active = True
         self.updated_at = timezone.now()
-        
-        # Establecer fecha de expiración (30 días desde la activación)
+        plan_settings = {
+            'Free': {'daily_tasks': 3, 'bonus_percentage': 0, 'weekly_withdrawal_limit': 5, 'price': 0},
+            'Starter': {'daily_tasks': 5, 'bonus_percentage': 5, 'weekly_withdrawal_limit': 50, 'price': 7},
+            'Pro': {'daily_tasks': 8, 'bonus_percentage': 10, 'weekly_withdrawal_limit': 200, 'price': 16.99},
+            'Elite': {'daily_tasks': 12, 'bonus_percentage': 20, 'weekly_withdrawal_limit': 1000, 'price': 23.99},
+            'Max': {'daily_tasks': 16, 'bonus_percentage': 25, 'weekly_withdrawal_limit': 1500, 'price': 30.99},
+        }
+        config = dict(plan_settings.get(self.plan_name, plan_settings['Free']))
+        from plan.models import PlanDefinition
+        definition = PlanDefinition.objects.filter(name=self.plan_name, is_active=True).first()
+        if definition:
+            config.update({
+                'daily_tasks': definition.daily_tasks,
+                'bonus_percentage': definition.bonus_percentage,
+                'weekly_withdrawal_limit': definition.weekly_withdrawal_limit,
+                'price': definition.price,
+            })
+
+        self.daily_tasks = config['daily_tasks']
+        self.bonus_percentage = config['bonus_percentage']
+        self.weekly_withdrawal_limit = Decimal(str(config['weekly_withdrawal_limit']))
+        self.price = Decimal(str(config['price']))
+        self.daily_tasks_generated_on = None
+
         if self.plan_name != 'Free':
             self.user.plan_expiry_date = timezone.now() + timezone.timedelta(days=30)
-        
-        # Ajustar límites y tareas según el plan
-        plan_settings = {
-            'Free':    {'daily_tasks': 3, 'bonus_percentage': 0, 'weekly_withdrawal_limit': 5},
-            'Starter': {'daily_tasks': 5, 'bonus_percentage': 5, 'weekly_withdrawal_limit': 50},
-            'Pro':     {'daily_tasks': 7, 'bonus_percentage': 10, 'weekly_withdrawal_limit': 200},
-            'Elite':   {'daily_tasks': 10, 'bonus_percentage': 20, 'weekly_withdrawal_limit': 1000},
-        }
-
-        settings = plan_settings.get(self.plan_name, plan_settings['Free'])
-        self.daily_tasks = settings['daily_tasks']
-        self.bonus_percentage = settings['bonus_percentage']
-        self.weekly_withdrawal_limit = Decimal(settings['weekly_withdrawal_limit'])
+        self.user.plan_name = self.plan_name
         
         # Evitar que el post_save dispare de nuevo `activate_user_plan`
         # durante este guardado: marcamos un flag temporal en la
@@ -406,14 +403,3 @@ class UserPlan(models.Model):
                 delattr(self, '_suppress_activate')
 
         self.user.save()
-
-        # Generar tareas diarias después de activar el plan
-        self.generate_daily_tasks()
-
-    def save(self, *args, **kwargs):
-        """Override del save para generar tareas si es un nuevo plan activo."""
-        is_new = self.pk is None
-        super().save(*args, **kwargs)
-        
-        if is_new and self.is_active:
-            self.generate_daily_tasks()

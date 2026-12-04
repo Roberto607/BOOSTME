@@ -52,7 +52,8 @@ class ReferralSystem(models.Model):
             'Free': 7,
             'Starter': 5,
             'Pro': 3,
-            'Elite': 0
+            'Elite': 0,
+            'Max': 0,
         }
         
         user_plan = self.user.plan_name if hasattr(self.user, 'plan_name') else 'Free'

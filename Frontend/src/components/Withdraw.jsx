@@ -25,9 +25,9 @@ const Withdraw = () => {
   const weeklyLimit = Number(user?.weekly_limit || user?.user_plan?.weekly_withdrawal_limit || 0);
   const walletBalance = Number(user?.balance || 0);
   const availableBoost = Math.max(0, earnedBoost);
-  const canWithdraw = availableBoost > 0 && currentWeekWithdrawn < weeklyLimit;
   const remainingToLimit = Math.max(0, weeklyLimit - currentWeekWithdrawn);
   const maxWithdrawAllowed = Math.min(availableBoost, remainingToLimit);
+  const canWithdraw = availableBoost > 540 && maxWithdrawAllowed >= 100;
 
   // Validar dirección según red seleccionada
   const isValidWallet = (() => {
@@ -63,6 +63,11 @@ const Withdraw = () => {
     const amount = Number(boostAmount);
     if (!amount || amount <= 0) {
       setError('Ingresa un monto válido mayor a 0 Rise.');
+      return;
+    }
+
+    if (amount < 100) {
+      setError('El monto mínimo de retiro es 100 Rise (0.25 USDT).');
       return;
     }
 
@@ -105,7 +110,7 @@ const Withdraw = () => {
           <div className="flex items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold md:text-3xl">Retiro de Rise</h1>
-              <p className="mt-2 text-sm text-slate-500">100 Rise = 1 USDT</p>
+              <p className="mt-2 text-sm text-slate-500">100 Rise = 0.25 USDT</p>
             </div>
             <button
             className="withdraw-close rounded-full p-3 transition"
@@ -143,10 +148,14 @@ const Withdraw = () => {
             </div>
           </div>
 
+          <p className="rounded-3xl bg-sky-50 p-4 text-sm text-sky-800">
+            Requisitos: más de 540 Rise ganados y 10 referidos nuevos desde el último retiro. No hace falta verificar el correo.
+          </p>
+
           {!canWithdraw && (
             <div className="withdraw-warning rounded-3xl p-4">
               <p className="text-sm">
-                No puedes retirar ahora. Asegúrate de tener Rise ganado por tareas y no haber alcanzado el límite semanal.
+                Para retirar necesitas más de 540 Rise ganados, 10 referidos nuevos desde tu último retiro y no haber alcanzado el límite semanal. No se requiere verificar el correo.
               </p>
             </div>
           )}
@@ -187,7 +196,7 @@ const Withdraw = () => {
               Rise a retirar
               <input
                 type="number"
-                min="1"
+                min="100"
                 step="1"
                 max={maxWithdrawAllowed}
                 value={boostAmount}
@@ -209,7 +218,7 @@ const Withdraw = () => {
             </label>
 
             <div className="space-y-1 text-sm text-slate-500">
-              <p>Disponible: {availableBoost} Rise ({(Number(boostAmount) / 100 || 0).toFixed(2)} USDT)</p>
+              <p>Disponible: {availableBoost} Rise ({(Number(boostAmount) / 400 || 0).toFixed(4)} USDT)</p>
               <p>Máximo retirable ahora: {maxWithdrawAllowed} Rise</p>
             </div>
 
@@ -218,7 +227,7 @@ const Withdraw = () => {
 
             <button
               type="submit"
-              disabled={!canWithdraw || isProcessing || !boostAmount || !walletAddress || Number(boostAmount) <= 0 || Number(boostAmount) > maxWithdrawAllowed || !isValidWallet}
+              disabled={!canWithdraw || isProcessing || !boostAmount || !walletAddress || Number(boostAmount) < 100 || Number(boostAmount) > maxWithdrawAllowed || !isValidWallet}
               className="withdraw-submit w-full rounded-full px-6 py-3 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isProcessing ? 'Procesando...' : 'Confirmar retiro'}
