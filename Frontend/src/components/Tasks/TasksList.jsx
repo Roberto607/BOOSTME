@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -94,7 +94,6 @@ const TasksList = () => {
   const [tasks, setTasks] = useState([]);
   const [tasksLoadError, setTasksLoadError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('daily');
   const [planInfo, setPlanInfo] = useState(null);
   const [activeVideoTask, setActiveVideoTask] = useState(null);
   const [videoWatchedSeconds, setVideoWatchedSeconds] = useState(0);
@@ -116,22 +115,6 @@ const TasksList = () => {
   const youtubePollRef = useRef(null);
   const watchedSecondsRef = useRef(0);
   const lastTrackedPlaybackTimeRef = useRef(0);
-
-  const tabOptions = [
-    { id: 'daily', label: 'Diarias', icon: Clock },
-    { id: 'weekly', label: 'Semanales', icon: Target },
-    { id: 'special', label: 'Especiales', icon: Star }
-  ];
-
-  const availableTabs = planInfo?.name === 'Free'
-    ? tabOptions.filter((tab) => tab.id === 'daily')
-    : tabOptions;
-
-  React.useEffect(() => {
-    if (planInfo?.name === 'Free' && activeTab !== 'daily') {
-      setActiveTab('daily');
-    }
-  }, [planInfo, activeTab]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -782,34 +765,34 @@ const TasksList = () => {
           )}
 
           <div className="w-full max-w-2xl md:max-w-4xl mx-auto mb-6">
-            <div className="rounded-3xl bg-slate-950 text-white shadow-xl p-4 md:p-6">
-              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                <h2 className="text-2xl md:text-3xl font-bold">Tareas Disponibles</h2>
-                {preferredTaskSummary && (
-                  <div className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-slate-100">
-                    {preferredTaskSummary}
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-indigo-950 to-sky-950 p-5 text-white shadow-xl md:p-6">
+              <div className="pointer-events-none absolute -right-10 -top-14 h-40 w-40 rounded-full bg-sky-400/10 blur-2xl" />
+              <div className="relative grid gap-5 md:grid-cols-2 md:items-center">
+                <div className="flex items-center gap-4">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/15 bg-white/10 shadow-inner">
+                    <Sparkles className="h-7 w-7 text-amber-300" />
                   </div>
-                )}
-                {surveyCooldownMessage && (
-                  <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-                    {surveyCooldownMessage}
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.22em] text-sky-200">Reto de hoy</p>
+                    <h2 className="mt-1 text-2xl font-bold md:text-3xl">Tareas Disponibles</h2>
+                    <p className="mt-1 text-sm text-slate-300">Completa tus tareas diarias y avanza con cada recompensa.</p>
                   </div>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {availableTabs.map((tab) => {
-                    const Icon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition ${active ? 'bg-white text-slate-950 shadow-lg' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
-                        onClick={() => setActiveTab(tab.id)}
-                      >
-                        <Icon className="w-4 h-4" />
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
+                </div>
+                <div className="flex flex-col gap-3 md:items-end">
+                  <div className="inline-flex items-center gap-2 self-start rounded-2xl border border-white/15 bg-white/10 px-4 py-3 text-sm font-semibold text-slate-100 md:self-end">
+                    <Clock className="h-4 w-4 text-sky-200" />
+                    <span>Se renuevan cada día</span>
+                  </div>
+                  {preferredTaskSummary && (
+                    <div className="w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-slate-100">
+                      {preferredTaskSummary}
+                    </div>
+                  )}
+                  {surveyCooldownMessage && (
+                    <div className="w-full rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                      {surveyCooldownMessage}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -817,7 +800,7 @@ const TasksList = () => {
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 md:gap-6 w-full max-w-6xl mx-auto">
             {(() => {
-              const filtered = tasks.filter(task => task.type === activeTab);
+              const filtered = tasks.filter(task => task.type === 'daily');
               if (!filtered.length) {
                 return (
                   <div className="col-span-1 md:col-span-2 lg:col-span-3 flex items-center justify-center py-24 min-h-[160px]">
