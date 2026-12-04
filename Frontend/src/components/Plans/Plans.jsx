@@ -185,8 +185,13 @@ const Plans = () => {
     setError("");
     setMessage("");
 
-    if (!normalizedPlan.isFree) {
+    if (!normalizedPlan.isFree && !user?.can_access_paid_plans) {
       setError("Los planes pagos están temporalmente desactivados hasta que el servidor pueda verificar los pagos.");
+      return;
+    }
+
+    if (!normalizedPlan.isFree) {
+      setSelectedPlan(normalizedPlan);
       return;
     }
 
@@ -210,7 +215,7 @@ const Plans = () => {
     setError("");
     setMessage("");
 
-    if (!selectedPlan.isFree) {
+    if (!selectedPlan.isFree && !user?.can_access_paid_plans) {
       setError("Los planes pagos están temporalmente desactivados hasta que el servidor pueda verificar los pagos.");
       setIsLoading(false);
       return;
@@ -222,13 +227,13 @@ const Plans = () => {
       return;
     }
 
-    if (!selectedPlan.isFree && !walletConnected) {
+    if (!selectedPlan.isFree && !user?.can_access_paid_plans && !walletConnected) {
       setError("Conecta tu Trust Wallet");
       setIsLoading(false);
       return;
     }
 
-    if (!selectedPlan.isFree) {
+    if (!selectedPlan.isFree && !user?.can_access_paid_plans) {
       const success = await transferUSDT(selectedPlan.price);
       if (!success) return setIsLoading(false);
     }
@@ -284,9 +289,15 @@ const Plans = () => {
           <p className="mx-auto mb-6 max-w-3xl text-center text-sm text-slate-600">
             Los planes pagos duran 30 días. Las recompensas dependen de las tareas completadas; no se garantiza un rendimiento fijo.
           </p>
-          <p className="mx-auto mb-6 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900" role="status">
-            Las activaciones pagadas están pausadas temporalmente mientras se implementa la verificación del pago en el servidor. No envíes USDT por estos planes.
-          </p>
+          {user?.can_access_paid_plans ? (
+            <p className="mx-auto mb-6 max-w-3xl rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-sm text-emerald-900" role="status">
+              Esta cuenta puede activar cualquier plan sin realizar un pago.
+            </p>
+          ) : (
+            <p className="mx-auto mb-6 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900" role="status">
+              Las activaciones pagadas están pausadas temporalmente mientras se implementa la verificación del pago en el servidor. No envíes USDT por estos planes.
+            </p>
+          )}
 
           {error && (
             <p className="mx-auto mb-4 max-w-2xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
@@ -344,10 +355,10 @@ const Plans = () => {
                 </ul>
 
                 <button
-                  disabled={!plan.is_free}
+                  disabled={!plan.is_free && !user?.can_access_paid_plans}
                   className="catalog-card-action flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  {plan.is_free ? 'Seleccionar' : 'Temporalmente no disponible'}
+                  {plan.is_free || user?.can_access_paid_plans ? 'Seleccionar' : 'Temporalmente no disponible'}
                   {plan.is_free && <ArrowRight className="w-5 h-5" />}
                 </button>
               </div>

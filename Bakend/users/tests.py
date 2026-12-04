@@ -377,6 +377,70 @@ class RegisterReferralTests(TestCase):
         self.assertEqual(referral_system.referral_count, 1)
 
 
+class PaidPlanAccessTests(TestCase):
+    def setUp(self):
+        self.User = get_user_model()
+        self.user = self.User.objects.create_user(
+            username='robertocarlosvaldes4',
+            email='paid-plan-exempt@example.com',
+            password='Password123!',
+        )
+        self.user.paid_plan_access_exempt = True
+        self.user.save(update_fields=['paid_plan_access_exempt'])
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def test_only_the_exempt_account_can_activate_a_paid_plan_without_payment(self):
+        response = self.client.post(
+            '/api/users/activate-plan/',
+            {'plan': 'Max'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['user']['plan_name'], 'Max')
+        self.assertTrue(response.data['user']['can_access_paid_plans'])
+        self.assertFalse(Transaction.objects.filter(user=self.user).exists())
+
+    def test_superusers_do_not_receive_the_paid_plan_exemption(self):
+        admin = self.User.objects.create_superuser(
+            username='paid-plan-admin',
+            email='paid-plan-admin@example.com',
+            password='Password123!',
+        )
+        admin.paid_plan_access_exempt = True
+        admin.save(update_fields=['paid_plan_access_exempt'])
+        self.client.force_authenticate(admin)
+
+        response = self.client.post(
+            '/api/users/activate-plan/',
+            {'plan': 'Pro'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data['code'], 'payment_verification_required')
+
+        staff_user = self.User.objects.create_user(
+            username='paid-plan-staff',
+            email='paid-plan-staff@example.com',
+            password='Password123!',
+            is_staff=True,
+        )
+        staff_user.paid_plan_access_exempt = True
+        staff_user.save(update_fields=['paid_plan_access_exempt'])
+        self.client.force_authenticate(staff_user)
+
+        response = self.client.post(
+            '/api/users/activate-plan/',
+            {'plan': 'Pro'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data['code'], 'payment_verification_required')
+
+
 class AdminNotificationTests(TestCase):
     def setUp(self):
         self.User = get_user_model()

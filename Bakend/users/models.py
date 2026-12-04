@@ -7,6 +7,7 @@ from decimal import Decimal
 class User(AbstractUser):
     email = models.EmailField(unique=True)
     is_email_verified = models.BooleanField(default=False)
+    paid_plan_access_exempt = models.BooleanField(default=False)
     terms_accepted_at = models.DateTimeField(null=True, blank=True)
     terms_version = models.CharField(max_length=20, blank=True, default='')
     wallet_address = models.CharField(max_length=66, blank=True, null=True, unique=True)
@@ -59,6 +60,14 @@ class User(AbstractUser):
     @property
     def total_boost(self):
         return self.purchased_boost + self.earned_boost
+
+    @property
+    def can_access_paid_plans(self):
+        return (
+            self.paid_plan_access_exempt and
+            not self.is_staff and
+            not self.is_superuser
+        )
 
     @property
     def weekly_withdrawal_cap(self):

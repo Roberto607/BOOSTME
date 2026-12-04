@@ -6,8 +6,8 @@ from .models import AdminNotification, User
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     # campos que se mostrarán en la lista
-    list_display = ('username', 'email', 'first_name', 'is_staff', 'is_active', 'is_email_verified', 'is_wallet_verified', 'wallet_address', 'balance', 'level')
-    list_filter = ('is_staff', 'is_active', 'is_email_verified', 'is_wallet_verified', 'level')
+    list_display = ('username', 'email', 'first_name', 'is_staff', 'is_active', 'is_email_verified', 'is_wallet_verified', 'paid_plan_access_exempt', 'wallet_address', 'balance', 'level')
+    list_filter = ('is_staff', 'is_active', 'is_email_verified', 'is_wallet_verified', 'paid_plan_access_exempt', 'level')
     search_fields = ('email', 'username', 'first_name', 'last_name', 'wallet_address')
     ordering = ('-date_joined',)
 
@@ -21,7 +21,7 @@ class UserAdmin(BaseUserAdmin):
         ('Ubicación', {'fields': ('country', 'city', 'phone')}),
         ('Wallet', {'fields': ('wallet_address', 'wallet_nonce', 'wallet_nonce_created_at', 'is_wallet_verified')}),
         ('Información financiera', {'fields': ('balance', 'boost_balance', 'purchased_boost', 'earned_boost', 'current_week_withdrawn', 'weekly_limit', 'has_financial_activation')}),
-        ('Plan y nivel', {'fields': ('level', 'plan_name', 'plan_expiry_date')}),
+        ('Plan y nivel', {'fields': ('level', 'plan_name', 'plan_expiry_date', 'paid_plan_access_exempt')}),
         ('Verificación', {'fields': ('is_email_verified', 'join_date')}),
         ('Permisos', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
         ('Fechas importantes', {'fields': ('last_login', 'date_joined')}),

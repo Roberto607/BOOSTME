@@ -1020,7 +1020,7 @@ class ActivatePlanView(APIView):
                     {'error': 'El plan seleccionado no es válido.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            if plan_name != 'Free':
+            if plan_name != 'Free' and not user.can_access_paid_plans:
                 return Response(
                     {
                         'error': 'Los planes pagos están pausados hasta verificar el pago en el servidor.',
@@ -1052,6 +1052,8 @@ class ActivatePlanView(APIView):
                 # Re-raise so outer try/except logs and returns a 500 as well,
                 # but we've logged the precise location already.
                 raise
+
+            user.refresh_from_db()
 
             # Marcar la activación financiera del usuario
             if not user.has_financial_activation:

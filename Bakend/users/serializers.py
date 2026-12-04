@@ -24,6 +24,7 @@ class UserPlanSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     user_plan = UserPlanSerializer(read_only=True)
     referral_code = serializers.SerializerMethodField()
+    can_access_paid_plans = serializers.SerializerMethodField()
     weekly_limit = serializers.SerializerMethodField()
     current_week_withdrawn = serializers.SerializerMethodField()
     total_boost = serializers.SerializerMethodField()
@@ -66,6 +67,7 @@ class UserSerializer(serializers.ModelSerializer):
             'plan_name',
             'plan_expiry_date',
             'referral_code',
+            'can_access_paid_plans',
 
             'user_plan'
         ]
@@ -97,6 +99,9 @@ class UserSerializer(serializers.ModelSerializer):
     def get_referral_code(self, obj):
         referral_system, _ = ReferralSystem.objects.get_or_create(user=obj)
         return referral_system.referral_code
+
+    def get_can_access_paid_plans(self, obj):
+        return obj.can_access_paid_plans
 
     def get_weekly_limit(self, obj):
         return obj.weekly_withdrawal_cap
@@ -322,18 +327,20 @@ class ActivatePlanSerializer(serializers.Serializer):
         valid_plans = ['Free', 'Starter', 'Pro', 'Elite', 'Max']
         if value not in valid_plans:
             raise serializers.ValidationError("Plan no válido")
-        if value != 'Free':
-            raise serializers.ValidationError(
-                'Los planes pagos están pausados hasta verificar el pago en el servidor.'
-            )
         return value
 
     def validate(self, data):
         plan = data.get('plan')
         amount = data.get('amount', 0)
 
-        if plan != 'Free' and amount <= 0:
-            raise serializers.ValidationError("El monto debe ser mayor a 0 para planes pagos")
+        if plan != 'Free':
+            user = User.objects.filter(email__iexact=data.get('email', '')).first()
+            if not user or not user.can_access_paid_plans:
+                raise serializers.ValidationError(
+                    'Los planes pagos están pausados hasta verificar el pago en el servidor.'
+                )
+        if plan != 'Free' and amount < 0:
+            raise serializers.ValidationError("El monto no puede ser negativo para planes pagos")
         return data
 
     def save(self):
