@@ -32,7 +32,7 @@ const taskTypeLabelMap = {
   dashboard: 'Explorar panel',
   social: 'Invitar a un colega',
   follow: 'Seguir cuenta',
-  video: 'Ver video',
+  video: 'Video',
   review: 'Activar objetivo'
 };
 
@@ -278,7 +278,9 @@ const TasksList = () => {
 
       const normalizedTasks = backendTasks.map((task, index) => {
         const rawDescription = task.description || '';
-        const title = task.title || taskTypeLabelMap[task.task_type] || (task.task_type || 'Tarea');
+        const title = task.task_type === 'video'
+          ? 'Ver video'
+          : task.title || taskTypeLabelMap[task.task_type] || (task.task_type || 'Tarea');
         const Icon = iconMap[task.task_type] || Zap;
         const isScheduledSurvey = task.task_type === 'survey' && task.content_data?.available_at;
         const isAvailable = !isScheduledSurvey || new Date(task.content_data.available_at) <= new Date();
@@ -803,6 +805,11 @@ const TasksList = () => {
                               {taskTypeLabelMap[task.taskType] || task.taskType || 'Tarea'}
                             </span>
                           </div>
+                          {task.taskType === 'video' && (
+                            <p className="mt-1 line-clamp-2 text-sm text-slate-600" title={task.contentData?.title || ''}>
+                              {task.contentData?.title || task.description || 'Video de YouTube'}
+                            </p>
+                          )}
                           {surveyCountdown && (
                             <p className="mt-2 text-xs font-medium text-amber-600">{surveyCountdown}</p>
                           )}
@@ -850,12 +857,14 @@ const TasksList = () => {
           </div>
 
           {activeVideoTask && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6">
-              <div className="w-full max-w-5xl mx-2 overflow-hidden rounded-3xl bg-white shadow-2xl">
-                <div className="flex flex-col gap-2 border-b px-4 py-3 sm:px-6 sm:py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-2 sm:p-4">
+              <div className="flex max-h-[calc(100dvh-1rem)] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
+                <div className="flex shrink-0 flex-col gap-2 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                   <div>
-                    <h3 className="text-xl font-semibold text-slate-900">{activeVideoTask.title}</h3>
-                    <p className="mt-1 text-sm text-slate-600">{activeVideoTask.description}</p>
+                    <h3 className="text-xl font-semibold text-slate-900">Ver video</h3>
+                    <p className="mt-1 text-sm text-slate-600">
+                      {activeVideoTask.contentData?.title || activeVideoTask.description || 'Video de YouTube'}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -865,9 +874,12 @@ const TasksList = () => {
                     Cerrar
                   </button>
                 </div>
-                <div className="px-4 py-4 sm:px-6 sm:py-5">
+                <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-3 py-3 sm:px-6 sm:py-4">
                   {isYouTubeVideo ? (
-                    <div className="relative w-full" style={{ paddingTop: '56.25%' }}>
+                    <div
+                      className="relative aspect-video w-full"
+                      style={{ maxHeight: '58dvh', maxWidth: 'min(100%, 103dvh)' }}
+                    >
                       <div ref={youtubeContainerRef} className="absolute inset-0 rounded-3xl bg-slate-900 overflow-hidden" />
                     </div>
                   ) : (
@@ -880,26 +892,28 @@ const TasksList = () => {
                       className="w-full h-auto max-h-[60vh] rounded-3xl bg-slate-900 object-contain"
                     />
                   )}
-                  <div className="mt-4">
-                    <div className="mb-2 flex items-center justify-between text-sm text-slate-600">
-                      <span>Tiempo visto</span>
-                      <span>{videoWatchedSeconds}s / {videoRequiredSeconds}s</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-slate-200">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-slate-900 to-slate-500 transition-all duration-300"
-                        style={{ width: `${Math.min((videoWatchedSeconds / (videoRequiredSeconds || 1)) * 100, 100)}%` }}
-                      />
-                    </div>
+                </div>
+                <div className="shrink-0 border-t bg-white px-4 py-3 sm:px-6">
+                  <div className="mb-2 flex items-center justify-between gap-3 text-sm text-slate-600">
+                    <span>Tiempo mínimo de reproducción</span>
+                    <span className="font-semibold text-slate-900">
+                      {videoWatchedSeconds}s vistos / {videoRequiredSeconds}s requeridos
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-slate-900 to-slate-500 transition-all duration-300"
+                      style={{ width: `${Math.min((videoWatchedSeconds / (videoRequiredSeconds || 1)) * 100, 100)}%` }}
+                    />
                   </div>
                   {videoError && (
-                    <p className="mt-3 text-sm font-medium text-rose-600">{videoError}</p>
+                    <p className="mt-2 text-sm font-medium text-rose-600">{videoError}</p>
                   )}
-                  <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
                     <button
                       type="button"
                       onClick={closeVideoModal}
-                      className="rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                      className="rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
                       Cancelar
                     </button>
@@ -907,7 +921,7 @@ const TasksList = () => {
                       type="button"
                       onClick={completeVideoTask}
                       disabled={isCompletingVideo || videoWatchedSeconds < videoRequiredSeconds}
-                      className="inline-flex items-center justify-center rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex items-center justify-center rounded-2xl bg-slate-950 px-5 py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {isCompletingVideo ? 'Registrando...' : videoWatchedSeconds >= videoRequiredSeconds ? 'Completar tarea' : `Ver ${videoRequiredSeconds}s`}
                     </button>
