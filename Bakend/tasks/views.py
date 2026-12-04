@@ -2,7 +2,7 @@ from rest_framework import viewsets, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from .models import Task, TaskCompletion
+from .models import PixabayVideoCache, Task, TaskCompletion
 from .serializers import TaskSerializer, TaskCompletionSerializer
 from users.models import UserPlan
 from plan.models import PlanDefinition
@@ -21,6 +21,7 @@ import urllib.request as urllib_request
 
 logger = logging.getLogger(__name__)
 VIDEO_REQUIRED_SECONDS = 20
+PIXABAY_VIDEO_SEARCH_TERMS = ('nature', 'animals', 'travel', 'education', 'technology')
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
@@ -554,6 +555,106 @@ class TaskViewSet(viewsets.ModelViewSet):
             logger.exception('Error fetching daily YouTube videos for user %s', user.pk)
             return []
 
+    def get_pixabay_video_tasks(self, user, count, search_term):
+        """Return Pixabay videos, reusing cached search results for 24 hours."""
+        if count <= 0:
+            return []
+
+        now = timezone.now()
+        cached_results = PixabayVideoCache.objects.filter(query=search_term).first()
+        if cached_results and cached_results.fetched_at > now - timezone.timedelta(hours=24):
+            videos = cached_results.videos
+        else:
+            api_key = getattr(settings, 'PIXABAY_API_KEY', None)
+            if not api_key:
+                logger.error('PIXABAY_API_KEY is not configured; Pixabay videos omitted for user %s', user.pk)
+                return []
+
+            params = parse.urlencode({
+                'key': api_key,
+                'q': search_term,
+                'per_page': 50,
+                'safesearch': 'true',
+            })
+            search_url = f'https://pixabay.com/api/videos/?{params}'
+            try:
+                with urllib_request.urlopen(search_url, timeout=10) as response:
+                    search_data = json.load(response)
+
+                videos = []
+                for item in search_data.get('hits') or []:
+                    video_id = item.get('id')
+                    video_files = item.get('videos') or {}
+                    video_file = (
+                        video_files.get('medium')
+                        or video_files.get('small')
+                        or video_files.get('tiny')
+                        or video_files.get('large')
+                    )
+                    video_url = video_file.get('url') if isinstance(video_file, dict) else None
+                    if not video_id or not video_url or not video_url.startswith('https://'):
+                        continue
+
+                    videos.append({
+                        'video_id': str(video_id),
+                        'title': item.get('tags') or 'Video de Pixabay',
+                        'author': item.get('user') or 'Pixabay',
+                        'source_url': item.get('pageURL') or 'https://pixabay.com/videos/',
+                        'video_url': video_url,
+                        'thumbnail_url': video_file.get('thumbnail'),
+                        'original_duration': int(item.get('duration') or 0),
+                    })
+
+                PixabayVideoCache.objects.update_or_create(
+                    query=search_term,
+                    defaults={'videos': videos, 'fetched_at': now},
+                )
+            except (urllib_error.URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
+                logger.warning(
+                    'Could not fetch Pixabay videos for user %s (%s).',
+                    user.pk,
+                    type(error).__name__,
+                )
+                return []
+
+        used_video_ids = {
+            task.content_data.get('video_id')
+            for task in Task.objects.filter(user=user, task_type='video')
+            if isinstance(task.content_data, dict)
+            and task.content_data.get('platform') == 'Pixabay'
+            and task.content_data.get('video_id')
+        }
+        available_videos = [
+            video for video in videos
+            if video.get('video_id') not in used_video_ids
+        ]
+        random.shuffle(available_videos)
+
+        return [
+            {
+                'task_type': 'video',
+                'description': 'Mira este video de Pixabay para completar tu tarea diaria.',
+                'boost_reward': 4.00,
+                'content_type': 'video',
+                'content_url': video['video_url'],
+                'content_data': {
+                    'duration': VIDEO_REQUIRED_SECONDS,
+                    'original_duration': video['original_duration'],
+                    'platform': 'Pixabay',
+                    'video_id': video['video_id'],
+                    'title': video['title'],
+                    'author': video['author'],
+                    'source_url': video['source_url'],
+                    'thumbnail_url': video['thumbnail_url'],
+                },
+                'action_type': 'watch',
+                'action_url': video['video_url'],
+                'simulated_action': 'video',
+                'simulated_content': video['title'],
+            }
+            for video in available_videos[:count]
+        ]
+
     def get_plan_video_quota(self, plan_definition, daily_quota, configured_types):
         if 'video' not in configured_types:
             return 0
@@ -586,10 +687,47 @@ class TaskViewSet(viewsets.ModelViewSet):
             raise RuntimeError(f'El plan {user_plan.plan_name} no tiene tipos de tareas válidos configurados.')
 
         video_count = self.get_plan_video_quota(plan_definition, quota, configured_types)
-        video_tasks = self.get_youtube_video_tasks(user, video_count) if video_count else []
+        video_tasks = []
+        if video_count:
+            youtube_candidates = self.get_youtube_video_tasks(user, video_count)
+            youtube_target = math.ceil(video_count / 2)
+            pixabay_target = video_count - youtube_target
+            pixabay_search_term = random.choice(PIXABAY_VIDEO_SEARCH_TERMS)
+            pixabay_candidates = (
+                self.get_pixabay_video_tasks(user, video_count, pixabay_search_term)
+                if pixabay_target
+                else []
+            )
+            youtube_count = min(youtube_target, len(youtube_candidates))
+            pixabay_count = min(pixabay_target, len(pixabay_candidates))
+            youtube_tasks = youtube_candidates[:youtube_count]
+            pixabay_tasks = pixabay_candidates[:pixabay_count]
+            missing_count = video_count - len(youtube_tasks) - len(pixabay_tasks)
+
+            if missing_count and pixabay_target == 0:
+                pixabay_candidates = self.get_pixabay_video_tasks(
+                    user,
+                    video_count,
+                    pixabay_search_term,
+                )
+
+            if missing_count:
+                extra_youtube = youtube_candidates[
+                    youtube_count:youtube_count + missing_count
+                ]
+                youtube_tasks.extend(extra_youtube)
+                missing_count -= len(extra_youtube)
+
+            if missing_count:
+                pixabay_tasks.extend(
+                    pixabay_candidates[pixabay_count:pixabay_count + missing_count]
+                )
+
+            video_tasks = youtube_tasks + pixabay_tasks
+
         if len(video_tasks) < video_count:
             logger.warning(
-                'Plan %s for user %s requested %s videos but received %s; filling the quota with configured tasks.',
+                'Plan %s for user %s requested %s videos but received %s from YouTube and Pixabay; filling the quota with configured tasks.',
                 user_plan.plan_name,
                 user.pk,
                 video_count,

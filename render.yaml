@@ -48,6 +48,8 @@ services:
         value: https://riseme-backend.onrender.com
       - key: YOUTUBE_API_KEY
         sync: false
+      - key: PIXABAY_API_KEY
+        sync: false
 
   - type: web
     name: riseme-frontend

@@ -40,6 +40,7 @@ if not IS_RENDER:
 # -----------------------------
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-g1ytl#g@05!1(j7n8u(@i^lx^ez$!)133308&j*xd1_90p1gol')
 YOUTUBE_API_KEY = os.getenv('YOUTUBE_API_KEY', '').strip() or None
+PIXABAY_API_KEY = os.getenv('PIXABAY_API_KEY', '').strip() or None
 DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
 SECURE_COOKIES = os.getenv('SECURE_COOKIES', str(not DEBUG)).lower() in ('true', '1', 'yes')
 COOKIE_SAMESITE = os.getenv('COOKIE_SAMESITE', 'Lax')

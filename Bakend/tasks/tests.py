@@ -1,8 +1,8 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from users.models import UserPlan
-from tasks.models import Task
+from tasks.models import PixabayVideoCache, Task
 from tasks.views import TaskViewSet
 from plan.models import PlanDefinition
 from django.utils import timezone
@@ -124,6 +124,97 @@ class TaskFlowTests(TestCase):
         self.assertEqual(next_day_response.status_code, 200)
         self.assertEqual(len(next_day_response.json()['tasks']), 8)
         self.assertEqual(get_videos.call_count, 2)
+
+    def test_paid_plan_mixes_youtube_and_pixabay_videos_within_its_quota(self):
+        self.user.plan_name = 'Pro'
+        self.user.save(update_fields=['plan_name'])
+        user_plan = self.user.user_plan
+        user_plan.plan_name = 'Pro'
+        user_plan.daily_tasks = 8
+        user_plan.is_active = True
+        user_plan.daily_tasks_generated_on = None
+        user_plan.save()
+
+        youtube_videos = [
+            {
+                'task_type': 'video',
+                'description': 'Video diario',
+                'boost_reward': 4,
+                'content_type': 'video',
+                'content_url': f'https://www.youtube.com/watch?v=yt{index}',
+                'content_data': {'duration': 20, 'video_id': f'yt{index}', 'platform': 'YouTube'},
+                'action_type': 'watch',
+            }
+            for index in range(5)
+        ]
+        pixabay_videos = [
+            {
+                'task_type': 'video',
+                'description': 'Video de Pixabay',
+                'boost_reward': 4,
+                'content_type': 'video',
+                'content_url': f'https://cdn.pixabay.com/video/sample{index}.mp4',
+                'content_data': {
+                    'duration': 20,
+                    'video_id': f'pix{index}',
+                    'platform': 'Pixabay',
+                    'title': f'Video de prueba {index}',
+                    'source_url': f'https://pixabay.com/videos/sample-{index}/',
+                },
+                'action_type': 'watch',
+            }
+            for index in range(2)
+        ]
+
+        with patch.object(
+            TaskViewSet,
+            'get_youtube_video_tasks',
+            return_value=youtube_videos,
+        ) as get_youtube, patch.object(
+            TaskViewSet,
+            'get_pixabay_video_tasks',
+            return_value=pixabay_videos,
+        ) as get_pixabay:
+            response = self.client.get('/api/tasks/tasks/daily_tasks/')
+
+        self.assertEqual(response.status_code, 200)
+        videos = [
+            task for task in response.json()['tasks']
+            if task['task_type'] == 'video'
+        ]
+        self.assertEqual(len(videos), 5)
+        self.assertEqual(
+            {task['content_data']['platform'] for task in videos},
+            {'YouTube', 'Pixabay'},
+        )
+        self.assertEqual(
+            sum(task['content_data']['platform'] == 'Pixabay' for task in videos),
+            2,
+        )
+        get_youtube.assert_called_once_with(self.user, 5)
+        self.assertEqual(get_pixabay.call_args.args[1], 5)
+        self.assertEqual(get_pixabay.call_count, 1)
+
+    @override_settings(PIXABAY_API_KEY='test-pixabay-key')
+    @patch('tasks.views.urllib_request.urlopen')
+    def test_pixabay_search_results_are_cached_for_24_hours(self, urlopen):
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = (
+            b'{"hits":[{"id":123,"tags":"nature, lake","user":"creator",'
+            b'"pageURL":"https://pixabay.com/videos/lake-123/",'
+            b'"duration":12,"videos":{"medium":{"url":'
+            b'"https://cdn.pixabay.com/video/lake.mp4"}}}]}'
+        )
+        viewset = TaskViewSet()
+
+        first_result = viewset.get_pixabay_video_tasks(self.user, 1, 'nature')
+        second_result = viewset.get_pixabay_video_tasks(self.user, 1, 'nature')
+
+        self.assertEqual(len(first_result), 1)
+        self.assertEqual(second_result[0]['content_data']['duration'], 20)
+        self.assertEqual(second_result[0]['content_data']['platform'], 'Pixabay')
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertTrue(PixabayVideoCache.objects.filter(query='nature').exists())
 
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
     def test_paid_plan_fills_the_quota_from_configured_tasks_when_videos_are_unavailable(self, get_videos):

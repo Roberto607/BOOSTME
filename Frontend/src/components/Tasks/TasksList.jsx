@@ -300,7 +300,7 @@ const TasksList = () => {
           status: task.status === 'completed' ? 'completed' : isPendingSurvey ? 'locked' : 'available',
           progress: task.status === 'completed' ? 1 : 0,
           maxProgress: 1,
-          provider: task.provider || 'RiseMe',
+          provider: task.provider || task.content_data?.platform || 'RiseMe',
           payoutType: task.payoutType || 'Rise demo',
           url: taskUrl,
           actionUrl: task.action_url || null,
@@ -858,6 +858,21 @@ const TasksList = () => {
             })()}
           </div>
 
+          {tasks.some((task) => task.contentData?.platform === 'Pixabay') && (
+            <p className="mt-4 text-center text-sm text-slate-500">
+              Videos proporcionados por{' '}
+              <a
+                href="https://pixabay.com/videos/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-sky-700 underline"
+              >
+                Pixabay
+              </a>
+              .
+            </p>
+          )}
+
           {activeVideoTask && (
             <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-2 sm:p-4">
               <div className="flex max-h-[calc(100dvh-1rem)] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
@@ -867,6 +882,16 @@ const TasksList = () => {
                     <p className="mt-1 text-sm text-slate-600">
                       {activeVideoTask.contentData?.title || activeVideoTask.description || 'Video de YouTube'}
                     </p>
+                    {activeVideoTask.contentData?.platform === 'Pixabay' && (
+                      <a
+                        href={activeVideoTask.contentData.source_url || 'https://pixabay.com/videos/'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-block text-sm font-medium text-sky-700 underline"
+                      >
+                        Video de Pixabay · por {activeVideoTask.contentData.author || 'Pixabay'}
+                      </a>
+                    )}
                   </div>
                   <button
                     type="button"
