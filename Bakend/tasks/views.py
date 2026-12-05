@@ -18,17 +18,31 @@ import json
 from urllib import parse
 from urllib import error as urllib_error
 import urllib.request as urllib_request
-from referrals.models import ReferralSystem
 
 logger = logging.getLogger(__name__)
 VIDEO_REQUIRED_SECONDS = 20
 VIDEO_WATCH_RATIO = 0.20
 VIDEO_WATCH_MIN_SECONDS = 5
 VIDEO_WATCH_MAX_SECONDS = 30
-REFERRAL_GOAL_COUNT = 10
-REFERRAL_GOAL_MARKER = 'invite_10'
 PIXABAY_VIDEO_SEARCH_TERMS = ('nature', 'animals', 'travel', 'education', 'technology')
 PIXABAY_IMAGE_SEARCH_TERMS = ('nature', 'animals', 'travel', 'food', 'art')
+PLAN_TASK_TYPES = ('video', 'survey')
+
+
+def get_plan_task_types(plan_definition):
+    if not plan_definition:
+        return list(PLAN_TASK_TYPES)
+
+    raw_task_types = plan_definition.task_types or ''
+    if isinstance(raw_task_types, str):
+        configured_types = [line.strip() for line in raw_task_types.splitlines() if line.strip()]
+    elif isinstance(raw_task_types, (list, tuple)):
+        configured_types = [str(item).strip() for item in raw_task_types if str(item).strip()]
+    else:
+        configured_types = []
+
+    allowed_types = [task_type for task_type in PLAN_TASK_TYPES if task_type in configured_types]
+    return allowed_types or list(PLAN_TASK_TYPES)
 
 
 def get_required_video_watch_seconds(video_duration):
@@ -68,92 +82,11 @@ class TaskViewSet(viewsets.ModelViewSet):
     queryset = Task.objects.all()
 
     def get_queryset(self):
-        return Task.objects.filter(user=self.request.user, status='pending')
-
-    def get_user_referral_count(self, user):
-        return ReferralSystem.objects.filter(referred_by=user).count()
-
-    @transaction.atomic
-    def sync_referral_goal_task(self, user):
-        completed_goal = Task.objects.filter(
-            user=user,
-            task_type='referral',
-            status='completed',
-            content_data__referral_goal=REFERRAL_GOAL_MARKER,
-        ).exists()
-        pending_referral_tasks = Task.objects.select_for_update().filter(
-            user=user,
-            task_type='referral',
+        return Task.objects.filter(
+            user=self.request.user,
             status='pending',
+            task_type__in=PLAN_TASK_TYPES,
         )
-        if completed_goal:
-            pending_referral_tasks.delete()
-            return None
-
-        task = pending_referral_tasks.filter(
-            content_data__referral_goal=REFERRAL_GOAL_MARKER,
-        ).first() or pending_referral_tasks.order_by('-created_at').first()
-        if not task:
-            return None
-
-        pending_referral_tasks.exclude(pk=task.pk).delete()
-        referral_count = self.get_user_referral_count(user)
-        content_data = task.content_data if isinstance(task.content_data, dict) else {}
-        content_data = {
-            **content_data,
-            'title': f'Invita a {REFERRAL_GOAL_COUNT} referidos',
-            'referral_goal': REFERRAL_GOAL_MARKER,
-            'required_referrals': REFERRAL_GOAL_COUNT,
-            'current_referrals': referral_count,
-        }
-        task.description = (
-            f'Invita a {REFERRAL_GOAL_COUNT} personas usando tu enlace de referidos.'
-        )
-        task.content_data = content_data
-        task.expires_at = None
-        task.save(update_fields=['description', 'content_data', 'expires_at'])
-
-        if referral_count >= REFERRAL_GOAL_COUNT:
-            task.complete_task()
-            return None
-
-        return task
-
-    def get_referral_goal_task_for_plan(self, user, configured_types):
-        existing_task = self.sync_referral_goal_task(user)
-        if existing_task:
-            return existing_task
-
-        already_completed = Task.objects.filter(
-            user=user,
-            task_type='referral',
-            status='completed',
-            content_data__referral_goal=REFERRAL_GOAL_MARKER,
-        ).exists()
-        referral_count = self.get_user_referral_count(user)
-        if (
-            'referral' not in configured_types
-            or already_completed
-            or referral_count >= REFERRAL_GOAL_COUNT
-        ):
-            return None
-
-        return {
-            'task_type': 'referral',
-            'description': (
-                f'Invita a {REFERRAL_GOAL_COUNT} personas usando tu enlace de referidos.'
-            ),
-            'boost_reward': 8.00,
-            'content_type': 'text',
-            'content_data': {
-                'title': f'Invita a {REFERRAL_GOAL_COUNT} referidos',
-                'referral_goal': REFERRAL_GOAL_MARKER,
-                'required_referrals': REFERRAL_GOAL_COUNT,
-                'current_referrals': referral_count,
-            },
-            'action_type': 'referral',
-            'persistent': True,
-        }
 
     def save_survey_preferences(self, user, survey_responses):
         preferred_task_types = []
@@ -165,12 +98,6 @@ class TaskViewSet(viewsets.ModelViewSet):
         for value in response_values:
             if 'video' in value:
                 preferred_task_types.append('video')
-            if 'recompensa' in value or 'reward' in value:
-                preferred_task_types.append('reward')
-            if 'referid' in value:
-                preferred_task_types.append('referral')
-            if 'objetivo' in value or 'meta' in value or 'progreso' in value:
-                preferred_task_types.append('goal')
             if 'encuesta' in value or 'preferencia' in value or 'feedback' in value:
                 preferred_task_types.append('survey')
         if preferred_task_types:
@@ -179,175 +106,12 @@ class TaskViewSet(viewsets.ModelViewSet):
             }
             user.save(update_fields=['task_preferences'])
 
-    def get_adgate_tasks(self, plan_name):
-        """Obtener tareas de AdGate según el plan del usuario."""
-        plan_tasks = {
-            'Free': {
-                'daily_limit': 10,
-                'categories': ['videos', 'social', 'surveys'],
-                'reward_range': [0.10, 1.00]
-            },
-            'Starter': {
-                'daily_limit': 15,
-                'categories': ['videos', 'social', 'surveys', 'app_installs'],
-                'reward_range': [0.10, 2.00]
-            },
-            'Pro': {
-                'daily_limit': 20,
-                'categories': ['videos', 'social', 'surveys', 'app_installs', 'sign_up'],
-                'reward_range': [0.10, 5.00]
-            },
-            'Elite': {
-                'daily_limit': -1,  # ilimitadas
-                'categories': ['all'],
-                'reward_range': [0.10, 20.00]
-            }
-        }
-
-        current_plan = plan_tasks.get(plan_name, plan_tasks['Free'])
-        
-        # Contenido de ejemplo para cada tipo de tarea
-        adgate_offers = {
-            'videos': [
-                {
-                    'id': 1,
-                    'type': 'video',
-                    'category': 'videos',
-                    'title': 'Ver video publicitario',
-                    'description': 'Ver video de 30 segundos',
-                    'reward': random.uniform(*current_plan['reward_range']),
-                    'url': 'https://adgatemedia.com/videos/123',
-                    'platform': 'AdGate Media'
-                }
-            ],
-            'social': [
-                {
-                    'id': 2,
-                    'type': 'social',
-                    'category': 'social',
-                    'title': 'Seguir en Instagram',
-                    'description': 'Seguir cuenta de Instagram',
-                    'reward': random.uniform(*current_plan['reward_range']),
-                    'url': 'https://adgatemedia.com/social/456',
-                    'platform': 'AdGate Media'
-                }
-            ],
-            'surveys': [
-                {
-                    'id': 3,
-                    'type': 'survey',
-                    'category': 'surveys',
-                    'title': 'Encuesta de opinión',
-                    'description': 'Completar encuesta de 5 minutos',
-                    'reward': random.uniform(*current_plan['reward_range']),
-                    'url': 'https://adgatemedia.com/surveys/789',
-                    'platform': 'AdGate Media'
-                }
-            ],
-            'app_installs': [
-                {
-                    'id': 4,
-                    'type': 'app_install',
-                    'category': 'app_installs',
-                    'title': 'Instalar juego',
-                    'description': 'Instalar y jugar 5 minutos',
-                    'reward': random.uniform(*current_plan['reward_range']),
-                    'url': 'https://adgatemedia.com/apps/101',
-                    'platform': 'AdGate Media'
-                }
-            ],
-            'sign_up': [
-                {
-                    'id': 5,
-                    'type': 'sign_up',
-                    'category': 'sign_up',
-                    'title': 'Registro gratuito',
-                    'description': 'Crear cuenta en servicio',
-                    'reward': random.uniform(*current_plan['reward_range']),
-                    'url': 'https://adgatemedia.com/signup/202',
-                    'platform': 'AdGate Media'
-                }
-            ]
-        }
-
-        # Filtrar según el plan del usuario
-        available_offers = []
-        for category in current_plan['categories']:
-            if category == 'all':
-                available_offers.extend([offer for offers in adgate_offers.values() for offer in offers])
-            else:
-                available_offers.extend(adgate_offers.get(category, []))
-
-        # Limitar según el plan
-        if current_plan['daily_limit'] != -1:
-            available_offers = available_offers[:current_plan['daily_limit']]
-
-        return available_offers
-
-    def get_external_offers(self, plan_name):
-        """Devuelve ofertas externas estructuradas para mostrar en el frontend."""
-        plan_tasks = {
-            'Free': {'reward_range': [0.10, 1.00]},
-            'Starter': {'reward_range': [0.10, 2.00]},
-            'Pro': {'reward_range': [0.10, 5.00]},
-            'Elite': {'reward_range': [0.10, 20.00]}
-        }
-        current_plan = plan_tasks.get(plan_name, plan_tasks['Free'])
-        reward = round(random.uniform(*current_plan['reward_range']), 2)
-
-        return [
-            {
-                'id': 'monlix-app-setup',
-                'provider': 'Monlix',
-                'title': 'Configura tu app o sitio para monetización',
-                'description': 'Registra una app o un enlace público para empezar a conectar ofertas de monetización.',
-                'reward': reward,
-                'url': 'https://publisher.monlix.com/apps/new',
-                'category': 'app_monetization',
-                'payout_type': 'Revisa panel',
-                'requires_deployment': True,
-                'platform': 'Monlix'
-            },
-            {
-                'id': 'adgate-demo-offer',
-                'provider': 'AdGate Media',
-                'title': 'Oferta demo de anuncios',
-                'description': 'Integra un anuncio o campaña publicitaria para probar el flujo.',
-                'reward': round(reward + 0.20, 2),
-                'url': 'https://adgatemedia.com/videos/123',
-                'category': 'videos',
-                'payout_type': 'Revisa panel',
-                'requires_deployment': False,
-                'platform': 'AdGate Media'
-            }
-        ]
-
     @action(detail=True, methods=['post'])
     @transaction.atomic
     def complete(self, request, pk=None):
         """Marca una tarea como completada."""
         try:
             task = self.get_object()
-            if task.task_type in ('goal', 'review'):
-                return Response(
-                    {
-                        'error': (
-                            'Esta tarea no tiene una acción disponible. '
-                            'Completa una tarea activa de video, encuesta o Pixabay.'
-                        )
-                    },
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            if task.task_type == 'referral':
-                task = Task.objects.select_for_update().get(
-                    pk=task.pk,
-                    user=request.user,
-                )
-                if task.status != 'pending':
-                    return Response(
-                        {'error': 'La tarea ya fue completada.'},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
 
             watched_seconds = None
             if task.task_type == 'video':
@@ -371,25 +135,6 @@ class TaskViewSet(viewsets.ModelViewSet):
                         {'error': f'Necesitas ver el video al menos {required_duration} segundos para completar la tarea.'},
                         status=status.HTTP_400_BAD_REQUEST
                     )
-            elif task.task_type in ['referral', 'social']:
-                required_referrals = (
-                    REFERRAL_GOAL_COUNT if task.task_type == 'referral' else 5
-                )
-                if task.task_type == 'social' and isinstance(task.content_data, dict):
-                    required_referrals = task.content_data.get('required_referrals', required_referrals)
-
-                current_referrals = self.get_user_referral_count(request.user)
-                if current_referrals < required_referrals:
-                    return Response(
-                        {
-                            'error': (
-                                f'Necesitas al menos {required_referrals} referidos para completar esta tarea. '
-                                f'Tienes {current_referrals}.'
-                            )
-                        },
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
             if task.complete_task(watched_seconds=watched_seconds):
                 if task.task_type == 'survey' and isinstance(request.data, dict):
                     survey_responses = request.data.get('survey_responses') or {}
@@ -441,8 +186,6 @@ class TaskViewSet(viewsets.ModelViewSet):
                 user=request.user,
                 expires_at__lt=timezone.now()
             ).delete()
-            self.sync_referral_goal_task(request.user)
-
             if self.user_profile_is_complete(request.user):
                 Task.objects.filter(
                     user=request.user,
@@ -459,34 +202,18 @@ class TaskViewSet(viewsets.ModelViewSet):
             if free_tasks_disabled:
                 should_generate_tasks = False
             elif not should_generate_tasks:
-                plan_definition = PlanDefinition.objects.filter(
-                    name=user_plan.plan_name,
-                    is_active=True,
-                ).first()
-                configured_types = [
-                    line.strip()
-                    for line in (plan_definition.task_types or '').splitlines()
-                    if line.strip()
-                ] if plan_definition else []
-                pending_goal_exists = Task.objects.filter(
+                has_tasks_today = Task.objects.filter(
                     user=request.user,
-                    task_type='referral',
-                    status='pending',
-                    content_data__referral_goal=REFERRAL_GOAL_MARKER,
+                    task_type__in=PLAN_TASK_TYPES,
+                    status__in=('pending', 'completed'),
+                    created_at__date=today,
                 ).exists()
-                completed_goal_exists = Task.objects.filter(
-                    user=request.user,
-                    task_type='referral',
-                    status='completed',
-                    content_data__referral_goal=REFERRAL_GOAL_MARKER,
-                ).exists()
-                if (
-                    'referral' in configured_types
-                    and not pending_goal_exists
-                    and not completed_goal_exists
-                    and self.get_user_referral_count(request.user) < REFERRAL_GOAL_COUNT
-                ):
-                    should_generate_tasks = True
+                should_generate_tasks = not has_tasks_today
+
+            Task.objects.filter(
+                user=request.user,
+                status='pending',
+            ).exclude(task_type__in=PLAN_TASK_TYPES).delete()
 
             if should_generate_tasks:
                 generated_tasks = self.generate_plan_daily_tasks(request.user, user_plan)
@@ -502,7 +229,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             serializer = self.get_serializer(tasks, many=True)
 
             plan_features = []
-            plan_task_types = []
+            plan_task_types = get_plan_task_types(None)
             plan_definition = PlanDefinition.objects.filter(name=user_plan.plan_name, is_active=True).first()
             if plan_definition:
                 raw_features = plan_definition.features or ''
@@ -511,11 +238,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 elif isinstance(raw_features, (list, tuple)):
                     plan_features = [str(item).strip() for item in raw_features if str(item).strip()]
 
-                raw_task_types = plan_definition.task_types or ''
-                if isinstance(raw_task_types, str):
-                    plan_task_types = [line.strip() for line in raw_task_types.splitlines() if line.strip()]
-                elif isinstance(raw_task_types, (list, tuple)):
-                    plan_task_types = [str(item).strip() for item in raw_task_types if str(item).strip()]
+                plan_task_types = get_plan_task_types(plan_definition)
 
             video_tasks_expected = 0
             if plan_definition:
@@ -529,28 +252,6 @@ class TaskViewSet(viewsets.ModelViewSet):
                 task_type='video',
                 created_at__date=timezone.localdate(),
             ).count()
-            pending_referral_goal = Task.objects.filter(
-                user=request.user,
-                task_type='referral',
-                status='pending',
-                content_data__referral_goal=REFERRAL_GOAL_MARKER,
-            ).exists()
-            pixabay_image_tasks_expected = 0
-            if 'like' in plan_task_types and not free_tasks_disabled:
-                pixabay_image_tasks_expected = max(
-                    0,
-                    user_plan.daily_tasks
-                    - video_tasks_expected
-                    - int(pending_referral_goal),
-                )
-            pixabay_image_tasks_available = Task.objects.filter(
-                user=request.user,
-                task_type='like',
-                content_data__platform='Pixabay',
-                content_data__media_type='image',
-                created_at__date=timezone.localdate(),
-            ).count()
-
             return Response({
                 'tasks': serializer.data,
                 'plan_info': {
@@ -562,8 +263,8 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'task_types': plan_task_types,
                     'video_tasks_expected': video_tasks_expected,
                     'video_tasks_available': video_tasks_available,
-                    'pixabay_image_tasks_expected': pixabay_image_tasks_expected,
-                    'pixabay_image_tasks_available': pixabay_image_tasks_available,
+                    'pixabay_image_tasks_expected': 0,
+                    'pixabay_image_tasks_available': 0,
                     'pixabay_api_configured': bool(settings.PIXABAY_API_KEY),
                 }
             })
@@ -1000,7 +701,7 @@ class TaskViewSet(viewsets.ModelViewSet):
         return min(daily_quota, math.ceil(daily_quota * 0.6))
 
     def generate_plan_daily_tasks(self, user, user_plan):
-        """Generate the plan quota from its configured task types in a shuffled order."""
+        """Generate the plan quota using video and survey tasks only."""
         quota = max(1, user_plan.daily_tasks)
         plan_definition = PlanDefinition.objects.filter(
             name=user_plan.plan_name,
@@ -1009,24 +710,9 @@ class TaskViewSet(viewsets.ModelViewSet):
         if not plan_definition:
             raise RuntimeError(f'No hay tareas configuradas para el plan {user_plan.plan_name}.')
 
-        configured_types = list(dict.fromkeys(
-            line.strip()
-            for line in (plan_definition.task_types or '').splitlines()
-            if line.strip()
-        ))
-        valid_task_types = {task_type for task_type, _label in Task.TASK_TYPES}
-        configured_types = [task_type for task_type in configured_types if task_type in valid_task_types]
-        if not configured_types:
-            raise RuntimeError(f'El plan {user_plan.plan_name} no tiene tipos de tareas válidos configurados.')
+        configured_types = get_plan_task_types(plan_definition)
 
         video_count = self.get_plan_video_quota(plan_definition, quota, configured_types)
-        referral_task = self.get_referral_goal_task_for_plan(user, configured_types)
-        referral_task_count = int(referral_task is not None)
-        image_count = (
-            max(0, quota - video_count - referral_task_count)
-            if 'like' in configured_types
-            else 0
-        )
         video_tasks = []
         if video_count:
             youtube_candidates = self.get_youtube_video_tasks(user, video_count)
@@ -1065,14 +751,6 @@ class TaskViewSet(viewsets.ModelViewSet):
 
             video_tasks = youtube_tasks + pixabay_tasks
 
-        image_tasks = []
-        if image_count:
-            image_tasks = self.get_pixabay_image_tasks(
-                user,
-                image_count,
-                random.choice(PIXABAY_IMAGE_SEARCH_TERMS),
-            )[:image_count]
-
         if len(video_tasks) < video_count:
             logger.warning(
                 'Plan %s for user %s requested %s videos but received %s from YouTube and Pixabay; filling the quota with configured tasks.',
@@ -1082,17 +760,8 @@ class TaskViewSet(viewsets.ModelViewSet):
                 len(video_tasks),
             )
 
-        non_video_types = [
-            task_type for task_type in configured_types
-            if task_type not in ('video', 'like', 'referral', 'goal', 'review')
-        ]
-        if self.user_profile_is_complete(user):
-            non_video_types = [task_type for task_type in non_video_types if task_type != 'profile']
-
-        remaining_count = (
-            quota - len(video_tasks) - len(image_tasks) - referral_task_count
-        )
-        if remaining_count and not non_video_types:
+        remaining_count = quota - len(video_tasks)
+        if remaining_count and 'survey' not in configured_types:
             logger.warning(
                 'Plan %s for user %s could not fill %s daily task slots with available providers.',
                 user_plan.plan_name,
@@ -1102,11 +771,8 @@ class TaskViewSet(viewsets.ModelViewSet):
             remaining_count = 0
 
         non_video_tasks = []
-        shuffled_types = non_video_types[:]
-        random.shuffle(shuffled_types)
-        for index in range(remaining_count):
-            task_type = shuffled_types[index % len(shuffled_types)]
-            if task_type == 'survey':
+        if 'survey' in configured_types:
+            for _index in range(remaining_count):
                 task_data = self.get_platform_survey_task(user) or {
                     'task_type': 'survey',
                     'description': 'Completa una encuesta breve de RiseMe.',
@@ -1115,63 +781,13 @@ class TaskViewSet(viewsets.ModelViewSet):
                     'content_data': {},
                     'action_type': 'survey',
                 }
-            elif task_type in ('referral', 'social'):
-                required_referrals = REFERRAL_GOAL_COUNT if task_type == 'referral' else 5
-                task_data = {
-                    'task_type': task_type,
-                    'description': f'Invita a {required_referrals} personas con tu enlace de referidos.',
-                    'boost_reward': 8.00,
-                    'content_type': 'text',
-                    'content_data': {'required_referrals': required_referrals},
-                    'action_type': task_type,
-                }
-            elif task_type == 'review':
-                task_data = {
-                    'task_type': 'review',
-                    'description': 'Comparte una reseña breve de tu experiencia con RiseMe.',
-                    'boost_reward': 8.00,
-                    'content_type': 'text',
-                    'action_type': 'review',
-                }
-            elif task_type == 'goal':
-                task_data = {
-                    'task_type': 'goal',
-                    'description': 'Activa un objetivo y registra tu avance.',
-                    'boost_reward': 8.00,
-                    'content_type': 'text',
-                    'action_type': 'goal',
-                }
-            elif task_type == 'profile':
-                task_data = {
-                    'task_type': 'profile',
-                    'description': 'Completa tu perfil para mejorar tu cuenta.',
-                    'boost_reward': 3.00,
-                    'content_type': 'profile',
-                    'action_type': 'profile',
-                }
-            else:
-                task_data = {
-                    'task_type': task_type,
-                    'description': (
-                        'Revisa tu panel y el progreso de tu cuenta.'
-                        if task_type == 'dashboard'
-                        else 'Completa esta actividad desde tu panel RiseMe.'
-                    ),
-                    'boost_reward': 4.00,
-                    'content_type': 'text',
-                    'action_type': task_type,
-                }
-            non_video_tasks.append(task_data)
+                non_video_tasks.append(task_data)
 
-        daily_task_data = video_tasks + image_tasks + non_video_tasks
-        if isinstance(referral_task, dict):
-            daily_task_data.append(referral_task)
+        daily_task_data = video_tasks + non_video_tasks
         random.shuffle(daily_task_data)
         expires_at = timezone.now() + timezone.timedelta(days=1)
         with transaction.atomic():
             created_tasks = []
-            if isinstance(referral_task, Task):
-                created_tasks.append(referral_task)
             for task_data in daily_task_data:
                 content_data = task_data.get('content_data') or {}
                 if task_data['task_type'] == 'video':
@@ -1235,32 +851,18 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def adgate_tasks(self, request):
-        """Obtener tareas de AdGate Media según el plan del usuario."""
+        """Return no external offers while the provider integration is unavailable."""
         try:
             user_plan = UserPlan.objects.get(user=request.user)
-            
-            # Obtener tareas de AdGate según el plan
-            adgate_tasks = self.get_adgate_tasks(user_plan.plan_name)
-            
-            offers = self.get_external_offers(user_plan.plan_name)
-
-            plan_task_types = []
             plan_definition = PlanDefinition.objects.filter(name=user_plan.plan_name, is_active=True).first()
-            if plan_definition:
-                raw_task_types = plan_definition.task_types or ''
-                if isinstance(raw_task_types, str):
-                    plan_task_types = [line.strip() for line in raw_task_types.splitlines() if line.strip()]
-                elif isinstance(raw_task_types, (list, tuple)):
-                    plan_task_types = [str(item).strip() for item in raw_task_types if str(item).strip()]
-
             return Response({
-                'tasks': adgate_tasks,
-                'offers': offers,
+                'tasks': [],
+                'offers': [],
                 'plan_info': {
                     'name': user_plan.plan_name,
-                    'daily_limit': self.get_adgate_tasks(user_plan.plan_name).__len__() if user_plan.plan_name != 'Elite' else 'Ilimitadas',
-                    'categories': self.get_adgate_tasks(user_plan.plan_name)[0]['category'] if adgate_tasks else [],
-                    'task_types': plan_task_types
+                    'daily_limit': 0,
+                    'categories': [],
+                    'task_types': get_plan_task_types(plan_definition),
                 }
             })
         except Exception as e:
@@ -1351,58 +953,12 @@ class TaskViewSet(viewsets.ModelViewSet):
 
             user_plan = UserPlan.objects.get(user=user)
             plan_definition = PlanDefinition.objects.filter(name=user_plan.plan_name, is_active=True).first()
-            allowed_task_types = None
-            if plan_definition and plan_definition.task_types:
-                allowed_task_types = [line.strip() for line in str(plan_definition.task_types).splitlines() if line.strip()]
-
             base_tasks = []
-            if not self.user_profile_is_complete(user) and (allowed_task_types is None or 'profile' in allowed_task_types):
-                base_tasks.append({
-                    'task_type': 'profile',
-                    'description': 'Completa tu perfil para activar tu cuenta en RiseMe.',
-                    'boost_reward': 3.00,
-                    'content_type': 'profile',
-                    'content_url': 'https://boostme.test/profile',
-                    'simulated_action': 'profile',
-                    'simulated_content': 'Completa tu perfil y prepara tu primer progreso.'
-                })
-
             candidate_tasks = [
-                {
-                    'task_type': 'referral',
-                    'description': 'Invita a 10 personas con tu enlace de referidos y gana 8 Boost cuando lo completes.',
-                    'boost_reward': 8.00,
-                    'content_type': 'text',
-                    'content_url': None,
-                    'content_data': {'required_referrals': REFERRAL_GOAL_COUNT},
-                    'simulated_action': 'referral',
-                    'simulated_content': 'Comparte tu enlace de referido con tus amigos y gana Boost.'
-                },
                 video_task,
                 survey_task,
-                {
-                    'task_type': 'dashboard',
-                    'description': 'Explora tu panel para ver tu progreso y activar tu siguiente meta.',
-                    'boost_reward': 4.00,
-                    'content_type': 'text',
-                    'content_url': None,
-                    'simulated_action': 'dashboard',
-                    'simulated_content': 'Explora tu panel para ver tus avances.'
-                },
-                {
-                    'task_type': 'review',
-                    'description': 'Activa tu primer objetivo y marca tu primera meta.',
-                    'boost_reward': 8.00,
-                    'content_type': 'text',
-                    'content_url': None,
-                    'simulated_action': 'goal',
-                    'simulated_content': 'Activa un objetivo para empezar a acumular Boost.'
-                }
             ]
-
-            for task in candidate_tasks:
-                if allowed_task_types is None or task['task_type'] in allowed_task_types:
-                    base_tasks.append(task)
+            base_tasks.extend(candidate_tasks)
 
             free_tasks = []
             for task in base_tasks:
@@ -1416,10 +972,6 @@ class TaskViewSet(viewsets.ModelViewSet):
                     preferred_order.append(video_task)
                 if 'survey' in preferred_task_types:
                     preferred_order.append(survey_task)
-                if 'referral' in preferred_task_types:
-                    preferred_order.append(next(task for task in free_tasks if task['task_type'] == 'referral'))
-                if 'goal' in preferred_task_types:
-                    preferred_order.append(next(task for task in free_tasks if task['task_type'] == 'review'))
 
                 if preferred_order:
                     free_tasks = [task for task in preferred_order if task] + [task for task in free_tasks if task not in preferred_order]
@@ -1450,14 +1002,9 @@ class TaskViewSet(viewsets.ModelViewSet):
             if len(created_tasks) < 10:
                 fallback_rewards = {
                     'video': 5.00,
-                    'dashboard': 4.00,
                     'survey': 6.00,
-                    'profile': 3.00,
-                    'review': 8.00,
                 }
-                for task_type in ['profile', 'referral', 'video', 'survey', 'dashboard', 'review']:
-                    if task_type == 'profile' and self.user_profile_is_complete(user):
-                        continue
+                for task_type in PLAN_TASK_TYPES:
                     if task_type in used_types or task_type in pending_types:
                         continue
                     if any(existing.task_type == task_type for existing in created_tasks):
@@ -1467,7 +1014,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                         task_type=task_type,
                         boost_reward=fallback_rewards.get(task_type, 4.00),
                         description='Tarea de rotación gratuita para mantener el feed activo.',
-                        content_type='text',
+                        content_type='video' if task_type == 'video' else 'survey',
                         content_url=None,
                         content_data={},
                         action_type=task_type,

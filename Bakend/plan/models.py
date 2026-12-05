@@ -11,16 +11,8 @@ class PlanDefinition(models.Model):
     ]
 
     TASK_TYPE_CHOICES = [
-        ('like', 'Dar Like'),
-        ('follow', 'Seguir Cuenta'),
         ('video', 'Ver Video'),
         ('survey', 'Encuesta'),
-        ('review', 'Reseña'),
-        ('profile', 'Completar Perfil'),
-        ('social', 'Actividad Social'),
-        ('referral', 'Invitar Referido'),
-        ('goal', 'Objetivo'),
-        ('dashboard', 'Panel'),
     ]
 
     FEATURE_CHOICES = [

@@ -6,7 +6,6 @@ from users.models import UserPlan
 from tasks.models import PixabayImageCache, PixabayVideoCache, Task
 from tasks.views import TaskViewSet, get_required_video_watch_seconds
 from plan.models import PlanDefinition
-from referrals.models import ReferralSystem
 from django.utils import timezone
 from unittest.mock import MagicMock, patch
 
@@ -38,8 +37,9 @@ class TaskFlowTests(TestCase):
         self.assertEqual(get_required_video_watch_seconds(100), 20)
         self.assertEqual(get_required_video_watch_seconds(200), 30)
 
+    @patch('tasks.views.TaskViewSet.get_pixabay_video_tasks', return_value=[])
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
-    def test_free_plan_daily_tasks_use_its_configured_task_types_and_quota(self, get_videos):
+    def test_free_plan_daily_tasks_use_only_videos_and_surveys(self, get_videos, get_pixabay):
         user_plan = self.user.user_plan
         user_plan.plan_name = 'Free'
         user_plan.daily_tasks = 3
@@ -54,12 +54,11 @@ class TaskFlowTests(TestCase):
         tasks = payload['tasks']
 
         self.assertEqual(len(tasks), 3)
-        descriptions = [task['description'].lower() for task in tasks]
         task_types = [task['task_type'] for task in tasks]
-        self.assertTrue(any('objetivo' in description or 'panel' in description or 'tablero' in description or 'notificaciones' in description for description in descriptions))
-        self.assertIn('dashboard', task_types)
-        self.assertTrue(set(task_types).issubset({'survey', 'referral', 'dashboard'}))
+        self.assertTrue(task_types)
+        self.assertTrue(set(task_types).issubset({'video', 'survey'}))
         get_videos.assert_called_once()
+        get_pixabay.assert_called_once()
 
     def test_daily_tasks_response_includes_plan_task_types(self):
         PlanDefinition.objects.update_or_create(
@@ -83,7 +82,7 @@ class TaskFlowTests(TestCase):
         payload = response.json()
         self.assertIn('plan_info', payload)
         self.assertIn('task_types', payload['plan_info'])
-        self.assertListEqual(payload['plan_info']['task_types'], ['profile', 'referral', 'dashboard'])
+        self.assertListEqual(payload['plan_info']['task_types'], ['video', 'survey'])
 
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks')
     def test_paid_plan_daily_quota_refreshes_once_per_day_with_videos_as_the_majority(self, get_videos):
@@ -136,7 +135,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(len(next_day_response.json()['tasks']), 8)
         self.assertEqual(get_videos.call_count, 2)
 
-    def test_paid_plan_keeps_video_quota_and_fills_other_slots_with_pixabay_images(self):
+    def test_paid_plan_keeps_video_quota_and_fills_other_slots_with_surveys(self):
         self.user.plan_name = 'Pro'
         self.user.save(update_fields=['plan_name'])
         user_plan = self.user.user_plan
@@ -176,27 +175,6 @@ class TaskFlowTests(TestCase):
             }
             for index in range(2)
         ]
-        pixabay_images = [
-            {
-                'task_type': 'like',
-                'description': 'Dale me encanta a esta imagen.',
-                'boost_reward': 2,
-                'content_type': 'image',
-                'content_url': f'https://pixabay.com/get/sample_{index}_640.jpg',
-                'content_data': {
-                    'platform': 'Pixabay',
-                    'media_type': 'image',
-                    'image_id': f'image-{index}',
-                    'title': f'Imagen de prueba {index}',
-                    'author': 'creator',
-                    'source_url': f'https://pixabay.com/photos/sample-{index}/',
-                    'image_url': f'https://pixabay.com/get/sample_{index}_640.jpg',
-                },
-                'action_type': 'like',
-            }
-            for index in range(3)
-        ]
-
         with patch.object(
             TaskViewSet,
             'get_youtube_video_tasks',
@@ -208,7 +186,7 @@ class TaskFlowTests(TestCase):
         ) as get_pixabay, patch.object(
             TaskViewSet,
             'get_pixabay_image_tasks',
-            return_value=pixabay_images,
+            return_value=[],
         ) as get_pixabay_images:
             response = self.client.get('/api/tasks/tasks/daily_tasks/')
 
@@ -218,20 +196,11 @@ class TaskFlowTests(TestCase):
             task for task in tasks
             if task['task_type'] == 'video'
         ]
-        images = [
-            task for task in tasks
-            if task['task_type'] == 'like'
-        ]
-        referral_tasks = [
-            task for task in tasks
-            if task['task_type'] == 'referral'
-        ]
+        surveys = [task for task in tasks if task['task_type'] == 'survey']
         self.assertEqual(len(tasks), 8)
         self.assertEqual(len(videos), 5)
-        self.assertEqual(len(images), 2)
-        self.assertEqual(len(referral_tasks), 1)
-        self.assertEqual(referral_tasks[0]['content_data']['required_referrals'], 10)
-        self.assertTrue(all(image['content_data']['media_type'] == 'image' for image in images))
+        self.assertEqual(len(surveys), 3)
+        self.assertSetEqual({task['task_type'] for task in tasks}, {'video', 'survey'})
         self.assertEqual(
             {task['content_data']['platform'] for task in videos},
             {'YouTube', 'Pixabay'},
@@ -244,10 +213,11 @@ class TaskFlowTests(TestCase):
         get_youtube.assert_called_once_with(self.user, 5)
         self.assertEqual(get_pixabay.call_args.args[1], 5)
         self.assertEqual(get_pixabay.call_count, 1)
-        self.assertEqual(get_pixabay_images.call_args.args[1], 2)
-        self.assertEqual(get_pixabay_images.call_count, 1)
+        get_pixabay_images.assert_not_called()
 
-    def test_referral_goal_persists_updates_progress_and_rewards_only_at_ten(self):
+    @patch('tasks.views.TaskViewSet.get_pixabay_video_tasks', return_value=[])
+    @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
+    def test_legacy_referral_tasks_are_not_returned_or_regenerated(self, get_videos, get_pixabay):
         self.user.plan_name = 'Free'
         self.user.save(update_fields=['plan_name'])
         user_plan = self.user.user_plan
@@ -260,75 +230,22 @@ class TaskFlowTests(TestCase):
             task_types='referral\ndashboard',
             features='3 tareas diarias',
         )
-
-        def add_referrals(start, count):
-            for index in range(start, start + count):
-                referred_user = User.objects.create_user(
-                    username=f'referred-{index}',
-                    email=f'referred-{index}@example.com',
-                    password='Testpass123!',
-                )
-                ReferralSystem.objects.create(
-                    user=referred_user,
-                    referred_by=self.user,
-                )
-
-        add_referrals(0, 4)
+        Task.objects.create(
+            user=self.user,
+            task_type='referral',
+            description='Tarea antigua de referidos',
+        )
         first_response = self.client.get('/api/tasks/tasks/daily_tasks/')
         self.assertEqual(first_response.status_code, 200)
-        first_referral_task = next(
-            task for task in first_response.json()['tasks']
-            if task['task_type'] == 'referral'
-        )
-        referral_task_id = first_referral_task['id']
-        self.assertEqual(first_referral_task['title'], 'Invita a 10 referidos')
-        self.assertEqual(first_referral_task['content_data']['current_referrals'], 4)
-        self.assertIsNone(Task.objects.get(pk=referral_task_id).expires_at)
+        returned_types = {task['task_type'] for task in first_response.json()['tasks']}
+        self.assertTrue(returned_types.issubset({'video', 'survey'}))
+        self.assertFalse(Task.objects.filter(user=self.user, task_type='referral', status='pending').exists())
+        get_videos.assert_called_once()
+        get_pixabay.assert_called_once()
 
-        incomplete_response = self.client.post(
-            f'/api/tasks/tasks/{referral_task_id}/complete/'
-        )
-        self.assertEqual(incomplete_response.status_code, 400)
-        self.assertIn('10 referidos', incomplete_response.json()['error'])
-
-        add_referrals(4, 5)
-        user_plan.refresh_from_db()
-        user_plan.daily_tasks_generated_on = timezone.localdate() - timezone.timedelta(days=1)
-        user_plan.save(update_fields=['daily_tasks_generated_on'])
-        second_response = self.client.get('/api/tasks/tasks/daily_tasks/')
-        second_referral_task = next(
-            task for task in second_response.json()['tasks']
-            if task['task_type'] == 'referral'
-        )
-        self.assertEqual(second_referral_task['id'], referral_task_id)
-        self.assertEqual(second_referral_task['content_data']['current_referrals'], 9)
-
-        add_referrals(9, 1)
-        completed_response = self.client.get('/api/tasks/tasks/daily_tasks/')
-        self.assertEqual(completed_response.status_code, 200)
-        self.assertFalse(any(
-            task['task_type'] == 'referral'
-            for task in completed_response.json()['tasks']
-        ))
-        self.user.refresh_from_db()
-        referral_task = Task.objects.get(pk=referral_task_id)
-        self.assertEqual(referral_task.status, 'completed')
-        self.assertEqual(float(self.user.boost_balance), 8.00)
-        self.assertEqual(float(self.user.earned_boost), 8.00)
-
-        user_plan.refresh_from_db()
-        user_plan.daily_tasks_generated_on = timezone.localdate() - timezone.timedelta(days=1)
-        user_plan.save(update_fields=['daily_tasks_generated_on'])
-        next_day_response = self.client.get('/api/tasks/tasks/daily_tasks/')
-        self.assertEqual(next_day_response.status_code, 200)
-        self.assertFalse(any(
-            task['task_type'] == 'referral'
-            for task in next_day_response.json()['tasks']
-        ))
-        self.user.refresh_from_db()
-        self.assertEqual(float(self.user.boost_balance), 8.00)
-
-    def test_referral_goal_is_added_when_today_tasks_were_generated_without_it(self):
+    @patch('tasks.views.TaskViewSet.get_pixabay_video_tasks', return_value=[])
+    @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
+    def test_existing_unsupported_tasks_are_replaced_with_video_and_survey_tasks(self, get_videos, get_pixabay):
         self.user.plan_name = 'Pro'
         self.user.save(update_fields=['plan_name'])
         user_plan = self.user.user_plan
@@ -356,13 +273,12 @@ class TaskFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         tasks = response.json()['tasks']
         self.assertEqual(len(tasks), 8)
-        self.assertEqual(
-            sum(task['task_type'] == 'referral' for task in tasks),
-            1,
-        )
+        self.assertSetEqual({task['task_type'] for task in tasks}, {'survey'})
         self.assertFalse(
             Task.objects.filter(pk__in=[task.pk for task in previous_tasks]).exists()
         )
+        get_videos.assert_called_once()
+        get_pixabay.assert_called_once()
 
     @override_settings(PIXABAY_API_KEY='test-pixabay-key')
     @patch('tasks.views.urllib_request.urlopen')
@@ -483,8 +399,9 @@ class TaskFlowTests(TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]['content_data']['image_id'], '456')
 
+    @patch('tasks.views.TaskViewSet.get_pixabay_video_tasks', return_value=[])
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])
-    def test_paid_plan_fills_the_quota_from_configured_tasks_when_videos_are_unavailable(self, get_videos):
+    def test_paid_plan_fills_the_quota_with_surveys_when_videos_are_unavailable(self, get_videos, get_pixabay):
         self.user.plan_name = 'Pro'
         self.user.save(update_fields=['plan_name'])
         user_plan = self.user.user_plan
@@ -506,15 +423,14 @@ class TaskFlowTests(TestCase):
         tasks = payload['tasks']
         self.assertEqual(len(tasks), 8)
         self.assertEqual(sum(task['task_type'] == 'video' for task in tasks), 0)
-        self.assertTrue(
-            all(task['task_type'] in {'survey', 'referral', 'dashboard'} for task in tasks)
-        )
+        self.assertEqual({task['task_type'] for task in tasks}, {'survey'})
         self.assertEqual(payload['plan_info']['video_tasks_expected'], 5)
         self.assertEqual(payload['plan_info']['video_tasks_available'], 0)
         self.assertFalse(Task.objects.filter(pk=existing_task.pk).exists())
         user_plan.refresh_from_db()
         self.assertEqual(user_plan.daily_tasks_generated_on, timezone.localdate())
         get_videos.assert_called_once()
+        get_pixabay.assert_called_once()
 
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks')
     def test_paid_plan_uses_only_task_types_configured_for_that_plan(self, get_videos):
@@ -545,10 +461,12 @@ class TaskFlowTests(TestCase):
 
     @override_settings(PIXABAY_API_KEY=None)
     @patch('tasks.views.TaskViewSet.get_pixabay_image_tasks', return_value=[])
+    @patch('tasks.views.TaskViewSet.get_pixabay_video_tasks', return_value=[])
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks')
     def test_missing_pixabay_images_are_reported_without_fake_goal_or_review_tasks(
         self,
         get_videos,
+        get_pixabay_videos,
         get_images,
     ):
         self.user.plan_name = 'Pro'
@@ -580,16 +498,21 @@ class TaskFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
-        self.assertEqual(payload['plan_info']['pixabay_image_tasks_expected'], 1)
+        self.assertEqual(payload['plan_info']['task_types'], ['video', 'survey'])
+        self.assertEqual(payload['plan_info']['pixabay_image_tasks_expected'], 0)
         self.assertEqual(payload['plan_info']['pixabay_image_tasks_available'], 0)
         self.assertFalse(payload['plan_info']['pixabay_api_configured'])
+        self.assertTrue(
+            {task['task_type'] for task in payload['tasks']}.issubset({'video', 'survey'})
+        )
         self.assertFalse(
             Task.objects.filter(user=self.user, task_type__in=['goal', 'review']).exists()
         )
         self.assertFalse(
             any(task['task_type'] in ('goal', 'review') for task in payload['tasks'])
         )
-        get_images.assert_called_once()
+        get_images.assert_not_called()
+        get_pixabay_videos.assert_called_once()
 
     def test_profile_task_is_not_generated_when_profile_is_already_complete(self):
         self.user.bio = 'Perfil ya completo'
@@ -642,7 +565,7 @@ class TaskFlowTests(TestCase):
         self.assertEqual(float(self.user.boost_balance), 3.00)
         self.assertEqual(float(self.user.earned_boost), 3.00)
 
-    def test_pixabay_image_like_completion_rewards_the_user(self):
+    def test_legacy_pixabay_image_task_cannot_be_completed(self):
         task = Task.objects.create(
             user=self.user,
             task_type='like',
@@ -660,12 +583,12 @@ class TaskFlowTests(TestCase):
 
         response = self.client.post(f'/api/tasks/tasks/{task.id}/complete/')
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
         task.refresh_from_db()
         self.user.refresh_from_db()
-        self.assertEqual(task.status, 'completed')
-        self.assertEqual(float(self.user.boost_balance), 2.00)
-        self.assertEqual(float(self.user.earned_boost), 2.00)
+        self.assertEqual(task.status, 'pending')
+        self.assertEqual(float(self.user.boost_balance), 0.00)
+        self.assertEqual(float(self.user.earned_boost), 0.00)
 
     def test_video_completion_does_not_exceed_the_daily_task_quota(self):
         task = Task.objects.create(
@@ -803,12 +726,12 @@ class TaskExternalOffersTests(TestCase):
         )
         self.client.force_authenticate(self.user)
 
-    def test_external_offers_endpoint_returns_provider_offers(self):
+    def test_external_offers_endpoint_returns_no_fake_provider_tasks(self):
         response = self.client.get('/api/tasks/tasks/adgate_tasks/')
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertIn('offers', payload)
-        self.assertTrue(payload['offers'])
-        providers = [offer['provider'] for offer in payload['offers']]
-        self.assertIn('Monlix', providers)
+        self.assertEqual(payload['tasks'], [])
+        self.assertEqual(payload['offers'], [])
+        self.assertEqual(payload['plan_info']['task_types'], ['video', 'survey'])

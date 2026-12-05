@@ -43,10 +43,22 @@ class PlanDefinitionTests(TestCase):
             self.assertEqual(str(plan.price), price)
             self.assertEqual(plan.daily_tasks, daily_tasks)
             self.assertIn('Vigencia de 30 días', plan.features)
+            self.assertEqual(
+                set(plan.task_types.splitlines()),
+                {'video', 'survey'},
+            )
 
+        free_plan = PlanDefinition.objects.get(name='Free')
+        self.assertEqual(set(free_plan.task_types.splitlines()), {'video', 'survey'})
         self.assertEqual(
             PlanDefinition.objects.get(name='Max').weekly_withdrawal_limit,
             600,
+        )
+
+    def test_plans_only_offer_video_and_survey_task_types_in_admin(self):
+        self.assertEqual(
+            PlanDefinition.TASK_TYPE_CHOICES,
+            [('video', 'Ver Video'), ('survey', 'Encuesta')],
         )
 
     def test_max_plan_activation_sets_the_monthly_task_quota_and_price(self):
