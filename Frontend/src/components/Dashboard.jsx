@@ -172,18 +172,7 @@ const Dashboard = () => {
   };
 
   const handleGoToWithdraw = () => {
-    console.log('handleGoToWithdraw called');
-    try {
-      navigate('/withdraw');
-    } catch (e) {
-      console.error('navigate failed:', e);
-    }
-    // Fallback forcible navigation (useful for debugging if SPA navigation fails)
-    try {
-      window.location.href = '/withdraw';
-    } catch (e) {
-      console.error('window.location fallback failed:', e);
-    }
+    navigate('/withdraw');
   };
 
   return (
