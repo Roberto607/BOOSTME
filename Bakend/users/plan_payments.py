@@ -88,13 +88,28 @@ def _address_topic(address):
     return '0x' + address.lower()[2:].rjust(64, '0')
 
 
+def _payer_from_log(log):
+    topics = log.get('topics') or []
+    if len(topics) < 2:
+        return ''
+    topic = _as_hex(topics[1])
+    if not re.fullmatch(r'0x[0-9a-fA-F]{64}', topic):
+        return ''
+    address = '0x' + topic[-40:]
+    return '' if address.lower() == '0x' + ('0' * 40) else address
+
+
 def _log_matches_invoice(log, invoice, token_address):
     topics = log.get('topics') or []
     if (
         len(topics) < 3
         or log.get('address', '').lower() != token_address.lower()
-        or _as_hex(topics[1]).lower() != _address_topic(invoice.payer_address).lower()
+        or (
+            invoice.payer_address
+            and _as_hex(topics[1]).lower() != _address_topic(invoice.payer_address).lower()
+        )
         or _as_hex(topics[2]).lower() != _address_topic(invoice.recipient_address).lower()
+        or not _payer_from_log(log)
     ):
         return False
 
@@ -109,7 +124,7 @@ def _log_matches_invoice(log, invoice, token_address):
     return transferred_units == expected_units
 
 
-def _activate_paid_plan(invoice, transaction_hash):
+def _activate_paid_plan(invoice, transaction_hash, payer_address=None):
     try:
         with transaction.atomic():
             locked_invoice = PlanPaymentInvoice.objects.select_for_update().get(pk=invoice.pk)
@@ -124,10 +139,14 @@ def _activate_paid_plan(invoice, transaction_hash):
             ).exists():
                 raise InvalidPaymentTransaction('Esta transacción ya fue utilizada.')
 
+            if payer_address:
+                locked_invoice.payer_address = payer_address
             locked_invoice.status = 'confirmed'
             locked_invoice.tx_hash = transaction_hash
             locked_invoice.confirmed_at = timezone.now()
-            locked_invoice.save(update_fields=['status', 'tx_hash', 'confirmed_at'])
+            locked_invoice.save(
+                update_fields=['payer_address', 'status', 'tx_hash', 'confirmed_at']
+            )
 
             user = User.objects.select_for_update().get(pk=locked_invoice.user_id)
             user_plan, _ = UserPlan.objects.select_for_update().get_or_create(
@@ -180,23 +199,33 @@ def _check_submitted_transaction(invoice, web3, token_address, latest_block):
     if receipt.status != 1:
         raise InvalidPaymentTransaction('La transacción en BSC no se completó correctamente.')
 
-    if not any(
-        _log_matches_invoice(log, invoice, token_address)
-        for log in receipt.logs
-    ):
+    transfer_log = next(
+        (
+            log for log in receipt.logs
+            if _log_matches_invoice(log, invoice, token_address)
+        ),
+        None,
+    )
+    if transfer_log is None:
         raise InvalidPaymentTransaction(
-            'La transacción no coincide con el monto, la wallet o la dirección de depósito esperados.'
+            'La transacción no coincide con el token, monto y destino de depósito esperados.'
         )
 
     confirmations = latest_block - receipt.blockNumber + 1
     if confirmations < settings.PLAN_PAYMENT_CONFIRMATIONS:
         return invoice
 
-    return _activate_paid_plan(invoice, transaction_hash)
+    return _activate_paid_plan(
+        invoice,
+        transaction_hash,
+        payer_address=_payer_from_log(transfer_log),
+    )
 
 
 def check_plan_payment(invoice):
     if invoice.status == 'confirmed':
+        return invoice
+    if not invoice.payer_address and not invoice.submitted_tx_hash:
         return invoice
 
     web3, token_address, _ = get_bsc_payment_client()
@@ -262,6 +291,10 @@ def submit_plan_payment_transaction(invoice, transaction_hash):
         raise ValueError('El hash de transacción no es válido.')
 
     transaction_hash = transaction_hash.lower()
+    if not invoice.payer_address and not invoice.payment_screenshot:
+        raise InvalidPaymentTransaction(
+            'Adjunta la captura del comprobante antes de verificar el pago.'
+        )
     if PlanPaymentInvoice.objects.filter(tx_hash=transaction_hash).exclude(
         pk=invoice.pk
     ).exists() or Transaction.objects.filter(

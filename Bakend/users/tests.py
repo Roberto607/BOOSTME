@@ -24,6 +24,7 @@ from users.plan_payments import (
     TRANSFER_TOPIC,
     _activate_paid_plan,
     _log_matches_invoice,
+    submit_plan_payment_transaction,
 )
 from plan.models import PlanDefinition
 from referrals.models import ReferralSystem
@@ -521,10 +522,11 @@ class PlanPaymentInvoiceTests(TestCase):
                 is_active=True,
             )
 
-    def test_mobile_invoice_uses_verified_wallet_and_server_plan_price(self):
+    def test_deposit_invoice_does_not_require_wallet_verification(self):
+        self.user.is_wallet_verified = False
+        self.user.save(update_fields=['is_wallet_verified'])
         web3_client = SimpleNamespace(eth=SimpleNamespace(block_number=12345))
         with (
-            patch('users.views.normalize_wallet_address', return_value=self.user.wallet_address),
             patch(
                 'users.views.get_bsc_payment_client',
                 return_value=(
@@ -538,8 +540,7 @@ class PlanPaymentInvoiceTests(TestCase):
                 '/api/users/plan-payment-invoices/',
                 {
                     'plan': 'Starter',
-                    'payment_method': 'manual',
-                    'payer_address': self.user.wallet_address,
+                    'payment_method': 'deposit',
                 },
                 format='json',
             )
@@ -547,28 +548,88 @@ class PlanPaymentInvoiceTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         invoice = PlanPaymentInvoice.objects.get(pk=response.data['id'])
         self.assertEqual(invoice.usdt_amount, self.plan.price)
-        self.assertEqual(invoice.payer_address, self.user.wallet_address)
+        self.assertEqual(invoice.payer_address, '')
         self.assertEqual(invoice.recipient_address, '0x' + ('3' * 40))
         self.assertEqual(invoice.last_scanned_block, 12345)
 
-    def test_mobile_invoice_rejects_unverified_wallet(self):
+    def test_deposit_invoice_requires_screenshot_before_hash_verification(self):
+        invoice = PlanPaymentInvoice.objects.create(
+            user=self.user,
+            plan_name='Starter',
+            usdt_amount=7,
+            payer_address='',
+            recipient_address='0x' + ('3' * 40),
+            start_block=1,
+            last_scanned_block=1,
+        )
+
+        with self.assertRaisesMessage(
+            InvalidPaymentTransaction,
+            'Adjunta la captura del comprobante antes de verificar el pago.',
+        ):
+            submit_plan_payment_transaction(invoice, '0x' + ('b' * 64))
+
+    def test_transaction_hash_verifies_sender_and_activates_without_wallet_preverification(self):
         self.user.is_wallet_verified = False
         self.user.save(update_fields=['is_wallet_verified'])
-        with patch('users.views.normalize_wallet_address', return_value=self.user.wallet_address):
-            with patch('users.views.get_bsc_payment_client') as get_payment_client:
-                response = self.client.post(
-                    '/api/users/plan-payment-invoices/',
-                    {
-                        'plan': 'Starter',
-                        'payment_method': 'manual',
-                        'payer_address': self.user.wallet_address,
-                    },
-                    format='json',
-                )
+        invoice = PlanPaymentInvoice.objects.create(
+            user=self.user,
+            plan_name='Starter',
+            usdt_amount=7,
+            payer_address='',
+            recipient_address='0x' + ('3' * 40),
+            start_block=1,
+            last_scanned_block=1,
+        )
+        invoice.payment_screenshot.name = 'plan_payment_receipts/payment-proof.png'
+        invoice.save(update_fields=['payment_screenshot'])
+        payer_address = '0x' + ('4' * 40)
 
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.data['code'], 'verified_wallet_required')
-        get_payment_client.assert_not_called()
+        def address_topic(address):
+            return bytes.fromhex(address[2:].rjust(64, '0'))
+
+        token_address = '0x' + ('2' * 40)
+        transfer_log = {
+            'address': token_address,
+            'topics': [
+                bytes.fromhex(TRANSFER_TOPIC[2:]),
+                address_topic(payer_address),
+                address_topic(invoice.recipient_address),
+            ],
+            'data': (7 * 10**18).to_bytes(32, 'big'),
+        }
+        receipt = SimpleNamespace(
+            status=1,
+            blockNumber=100,
+            logs=[transfer_log],
+        )
+        web3_client = SimpleNamespace(
+            eth=SimpleNamespace(
+                block_number=120,
+                get_transaction_receipt=lambda _tx_hash: receipt,
+            )
+        )
+        transaction_hash = '0x' + ('b' * 64)
+
+        with patch(
+            'users.plan_payments.get_bsc_payment_client',
+            return_value=(web3_client, token_address, invoice.recipient_address),
+        ):
+            confirmed_invoice = submit_plan_payment_transaction(invoice, transaction_hash)
+
+        self.assertEqual(confirmed_invoice.status, 'confirmed')
+        self.assertEqual(confirmed_invoice.payer_address.lower(), payer_address.lower())
+        self.assertEqual(
+            UserPlan.objects.get(user=self.user).plan_name,
+            'Starter',
+        )
+        self.assertTrue(
+            Transaction.objects.filter(
+                user=self.user,
+                tx_hash=transaction_hash,
+                status='completed',
+            ).exists()
+        )
 
     def test_transfer_log_must_match_wallets_and_exact_usdt_amount(self):
         invoice = PlanPaymentInvoice(
@@ -593,6 +654,9 @@ class PlanPaymentInvoiceTests(TestCase):
         self.assertTrue(_log_matches_invoice(log, invoice, log['address']))
         log['data'] = (6 * 10**18).to_bytes(32, 'big')
         self.assertFalse(_log_matches_invoice(log, invoice, log['address']))
+        invoice.payer_address = ''
+        log['data'] = (7 * 10**18).to_bytes(32, 'big')
+        self.assertTrue(_log_matches_invoice(log, invoice, log['address']))
 
     def test_confirmed_transaction_cannot_be_reused_by_another_invoice(self):
         second_user = self.User.objects.create_user(

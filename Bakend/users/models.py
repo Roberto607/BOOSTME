@@ -441,7 +441,7 @@ class PlanPaymentInvoice(models.Model):
     )
     plan_name = models.CharField(max_length=50, choices=UserPlan.PLAN_CHOICES)
     usdt_amount = models.DecimalField(max_digits=12, decimal_places=2)
-    payer_address = models.CharField(max_length=42)
+    payer_address = models.CharField(max_length=42, blank=True, default='')
     recipient_address = models.CharField(max_length=42)
     start_block = models.PositiveBigIntegerField()
     last_scanned_block = models.PositiveBigIntegerField()

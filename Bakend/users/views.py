@@ -1179,31 +1179,22 @@ class PlanPaymentInvoiceView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            payer_address = normalize_wallet_address(request.data.get('payer_address'))
-        except ValueError as error:
-            return Response({'error': str(error)}, status=status.HTTP_400_BAD_REQUEST)
-        except PaymentConfigurationError as error:
-            return Response(
-                {'error': str(error), 'code': 'payment_verification_unavailable'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
-        if payment_method in ('deposit', 'manual'):
-            verified_address = request.user.wallet_address or ''
-            if (
-                not request.user.is_wallet_verified
-                or verified_address.lower() != payer_address.lower()
-            ):
-                return Response(
-                    {
-                        'error': 'Verifica primero esta wallet en tu cuenta para detectar el depósito automáticamente.',
-                        'code': 'verified_wallet_required',
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
+        payer_address = ''
+        if payment_method == 'wallet':
+            try:
+                payer_address = normalize_wallet_address(
+                    request.data.get('payer_address')
                 )
-        elif (
-            request.user.is_wallet_verified
+            except ValueError as error:
+                return Response({'error': str(error)}, status=status.HTTP_400_BAD_REQUEST)
+            except PaymentConfigurationError as error:
+                return Response(
+                    {'error': str(error), 'code': 'payment_verification_unavailable'},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+        if (
+            payment_method == 'wallet'
+            and request.user.is_wallet_verified
             and (request.user.wallet_address or '').lower() != payer_address.lower()
         ):
             return Response(

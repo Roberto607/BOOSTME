@@ -48,6 +48,7 @@ const Plans = () => {
     () => window.matchMedia("(max-width: 767px)").matches ? "deposit" : "wallet"
   );
   const [invoice, setInvoice] = useState(null);
+  const [transactionHash, setTransactionHash] = useState("");
   const invoiceNavigationRef = useRef(false);
   const invoiceRestoreAttemptedRef = useRef(false);
 
@@ -353,6 +354,7 @@ const Plans = () => {
     if (!normalizedPlan.isFree) {
       setSelectedPlan(normalizedPlan);
       setInvoice(null);
+      setTransactionHash("");
       setPaymentMethod(
         window.matchMedia("(max-width: 767px)").matches ? "deposit" : "wallet"
       );
@@ -394,13 +396,10 @@ const Plans = () => {
       }
 
       if (paymentMethod === "deposit") {
-        if (!user.is_wallet_verified || !user.wallet_address) {
-          throw new Error("Primero verifica la wallet que usarás para transferir en tu cuenta.");
-        }
         if (!invoice) {
-          const createdInvoice = await createPaymentInvoice("deposit", user.wallet_address);
+          const createdInvoice = await createPaymentInvoice("deposit", "");
           setInvoice(createdInvoice);
-          setMessage("Envía el importe exacto a la dirección indicada. El backend verificará el depósito y activará el plan al confirmarlo.");
+          setMessage("Sigue los pasos de depósito que aparecen abajo. No necesitas conectar ni verificar una wallet antes de pagar.");
         }
         return;
       }
@@ -468,6 +467,20 @@ const Plans = () => {
     } finally {
       setIsLoading(false);
       event.target.value = "";
+    }
+  };
+
+  const handleTransactionHashSubmit = async () => {
+    if (!invoice?.id || !invoice.has_receipt || !transactionHash.trim()) return;
+    setIsLoading(true);
+    setError("");
+    try {
+      const data = await sendTransactionHash(invoice.id, transactionHash.trim());
+      setInvoice(data);
+    } catch (verificationError) {
+      setError(verificationError.message || "No se pudo verificar esta transacción.");
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -667,9 +680,7 @@ const Plans = () => {
 
           {!selectedPlan.isFree && !user?.can_access_paid_plans && paymentMethod === "deposit" && !invoice && (
             <p className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
-              {user?.is_wallet_verified && user?.wallet_address
-                ? `Al comprar el plan aparecerá la dirección de depósito. Envía desde esta wallet verificada: ${user.wallet_address}`
-                : "Para asociar y verificar automáticamente el depósito, primero verifica la wallet desde la que enviarás los fondos."}
+              No necesitas conectar ni verificar una wallet antes. Al continuar aparecerán los datos de depósito y los pasos a seguir.
             </p>
           )}
 
@@ -679,33 +690,73 @@ const Plans = () => {
               <p className="break-all"><strong>Token:</strong> USDT (BEP-20) {invoice.token_address}</p>
               <p><strong>Importe exacto:</strong> {invoice.usdt_amount} USDT</p>
               <p className="break-all"><strong>Dirección para depositar:</strong> {invoice.recipient_address}</p>
-              <p className="break-all"><strong>Wallet de origen:</strong> {invoice.payer_address}</p>
+              {invoice.payer_address && (
+                <p className="break-all"><strong>Wallet de origen:</strong> {invoice.payer_address}</p>
+              )}
+              {paymentMethod === "deposit" && (
+                <div className="space-y-1 rounded-lg bg-white/80 p-3">
+                  <p className="font-semibold">Pasos para pagar</p>
+                  <p>1. Abre tu cartera. Recomendamos Trust Wallet y la red BNB Smart Chain (BSC).</p>
+                  <p>2. Envía exactamente {invoice.usdt_amount} USDT (BEP-20) a la dirección indicada.</p>
+                  <p>3. Después del envío, adjunta la captura y pega el hash de la transacción para verificar el pago.</p>
+                </div>
+              )}
               <p className="font-semibold" role="status">
-                Estado: {invoice.status === "confirmed" ? "Confirmado" : "Esperando el depósito y las confirmaciones de la red"}
+                Estado: {invoice.status === "confirmed"
+                  ? "Pago confirmado y plan activado"
+                  : invoice.tx_hash
+                    ? "Transacción recibida; esperando confirmaciones en BSC"
+                    : "Pago pendiente; sigue los pasos indicados"}
               </p>
               {invoice.tx_hash && (
                 <p className="break-all">Transacción: {invoice.tx_hash}</p>
               )}
               {paymentMethod === "deposit" && (
                 <div className="space-y-2">
-                  <label htmlFor="plan-payment-screenshot" className="block font-medium">
-                    Adjunta una captura del comprobante para que quede disponible en el administrador:
-                  </label>
-                  <input
-                    id="plan-payment-screenshot"
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePaymentScreenshotUpload}
-                    disabled={isLoading}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                  />
+                  {!invoice.has_receipt && invoice.status !== "confirmed" && (
+                    <>
+                      <label htmlFor="plan-payment-screenshot" className="block font-medium">
+                        Adjunta la captura de la transacción:
+                      </label>
+                      <input
+                        id="plan-payment-screenshot"
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePaymentScreenshotUpload}
+                        disabled={isLoading}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                      />
+                    </>
+                  )}
                   {invoice.has_receipt && (
                     <p className="text-sm font-medium text-emerald-700" role="status">
-                      Captura recibida; ya está disponible para revisión en el administrador.
+                      Captura recibida y disponible para revisión en el administrador.
                     </p>
                   )}
+                  {invoice.has_receipt && invoice.status !== "confirmed" && (
+                    <div className="space-y-2">
+                      <label htmlFor="plan-payment-tx" className="block font-medium">
+                        Hash de la transacción:
+                      </label>
+                      <input
+                        id="plan-payment-tx"
+                        value={transactionHash}
+                        onChange={(event) => setTransactionHash(event.target.value)}
+                        placeholder="0x..."
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleTransactionHashSubmit}
+                        disabled={isLoading || !transactionHash.trim()}
+                        className="w-full rounded-lg border border-blue-300 bg-white py-2 font-semibold text-blue-800 disabled:opacity-60"
+                      >
+                        Verificar pago en BSC
+                      </button>
+                    </div>
+                  )}
                   <p className="text-xs text-slate-600">
-                    La captura sirve como comprobante visual. La activación automática depende de la verificación del depósito en BSC.
+                    El backend verifica el hash, el token, el importe, la dirección de destino y las confirmaciones de BSC. La captura queda como comprobante en el administrador.
                   </p>
                 </div>
               )}
@@ -713,7 +764,7 @@ const Plans = () => {
                 <p>Completa el envío desde Trust Wallet; la pantalla comprobará la confirmación automáticamente.</p>
               )}
               <p className="text-xs text-slate-600">
-                Se requieren {invoice.confirmations_required} confirmaciones. No envíes desde otra wallet distinta a la indicada.
+                Se requieren {invoice.confirmations_required} confirmaciones en BSC.
               </p>
             </div>
           )}
