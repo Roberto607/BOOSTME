@@ -504,6 +504,11 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', BASE_DIR / 'media'))
+PRIVATE_MEDIA_ROOT = Path(os.getenv('PRIVATE_MEDIA_ROOT', BASE_DIR / 'private_media'))
+if MEDIA_ROOT.resolve() in PRIVATE_MEDIA_ROOT.resolve().parents or (
+    MEDIA_ROOT.resolve() == PRIVATE_MEDIA_ROOT.resolve()
+):
+    raise RuntimeError('PRIVATE_MEDIA_ROOT must be outside the publicly served MEDIA_ROOT.')
 
 STORAGES = {
     'default': {

@@ -45,10 +45,9 @@ const Plans = () => {
   const [account, setAccount] = useState(null);
   const [plans, setPlans] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState(
-    () => window.matchMedia("(max-width: 767px)").matches ? "manual" : "wallet"
+    () => window.matchMedia("(max-width: 767px)").matches ? "deposit" : "wallet"
   );
   const [invoice, setInvoice] = useState(null);
-  const [transactionHash, setTransactionHash] = useState("");
   const invoiceNavigationRef = useRef(false);
   const invoiceRestoreAttemptedRef = useRef(false);
 
@@ -115,7 +114,7 @@ const Plans = () => {
           recommended: Boolean(savedPlan.recommended),
           features: getPlanFeatures(savedPlan.features),
         });
-        setPaymentMethod(savedInvoice.payment_method || "manual");
+        setPaymentMethod(savedInvoice.payment_method === "wallet" ? "wallet" : "deposit");
         setInvoice(data);
       } catch {
         if (active) setError("No se pudo recuperar el pago pendiente. Vuelve a intentarlo.");
@@ -354,9 +353,8 @@ const Plans = () => {
     if (!normalizedPlan.isFree) {
       setSelectedPlan(normalizedPlan);
       setInvoice(null);
-      setTransactionHash("");
       setPaymentMethod(
-        window.matchMedia("(max-width: 767px)").matches ? "manual" : "wallet"
+        window.matchMedia("(max-width: 767px)").matches ? "deposit" : "wallet"
       );
       invoiceNavigationRef.current = false;
       return;
@@ -395,14 +393,14 @@ const Plans = () => {
         return;
       }
 
-      if (paymentMethod === "manual") {
+      if (paymentMethod === "deposit") {
         if (!user.is_wallet_verified || !user.wallet_address) {
           throw new Error("Primero verifica la wallet que usarás para transferir en tu cuenta.");
         }
         if (!invoice) {
-          const createdInvoice = await createPaymentInvoice("manual", user.wallet_address);
+          const createdInvoice = await createPaymentInvoice("deposit", user.wallet_address);
           setInvoice(createdInvoice);
-          setMessage("Envía el importe exacto desde tu wallet verificada. La activación se hará al confirmar el depósito.");
+          setMessage("Envía el importe exacto a la dirección indicada. El backend verificará el depósito y activará el plan al confirmarlo.");
         }
         return;
       }
@@ -424,7 +422,6 @@ const Plans = () => {
       );
       if (!hash) return;
 
-      setTransactionHash(hash);
       setInvoice({ ...activeInvoice, tx_hash: hash });
       const data = await sendTransactionHash(activeInvoice.id, hash);
       setInvoice(data);
@@ -435,17 +432,42 @@ const Plans = () => {
     }
   };
 
-  const handleTransactionHashSubmit = async () => {
-    if (!invoice?.id || !transactionHash.trim()) return;
+  const handlePaymentScreenshotUpload = async (event) => {
+    const screenshot = event.target.files?.[0];
+    if (!invoice?.id || !screenshot) return;
+    if (!screenshot.type.startsWith("image/")) {
+      setError("Selecciona una captura en formato de imagen.");
+      return;
+    }
+    if (screenshot.size > 5 * 1024 * 1024) {
+      setError("La captura no puede superar los 5 MB.");
+      return;
+    }
+
     setIsLoading(true);
     setError("");
     try {
-      const data = await sendTransactionHash(invoice.id, transactionHash.trim());
+      const formData = new FormData();
+      formData.append("screenshot", screenshot);
+      const response = await fetch(
+        `${API_BASE_URL}/plan-payment-invoices/${invoice.id}/receipt/`,
+        {
+          method: "POST",
+          credentials: "include",
+          body: formData,
+        }
+      );
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(data?.error || "No se pudo subir la captura.");
+      }
       setInvoice(data);
-    } catch (hashError) {
-      setError(hashError.message || "No se pudo verificar esta transacción.");
+      setMessage("Captura enviada. El pago se activará cuando el backend confirme la transacción en BSC.");
+    } catch (uploadError) {
+      setError(uploadError.message || "No se pudo subir la captura.");
     } finally {
       setIsLoading(false);
+      event.target.value = "";
     }
   };
 
@@ -609,7 +631,7 @@ const Plans = () => {
           )}
 
           {!selectedPlan.isFree && !user?.can_access_paid_plans && !invoice && (
-            <div className="mb-4 grid grid-cols-2 gap-2">
+            <div className="mb-4 hidden grid-cols-2 gap-2 md:grid">
               <button
                 type="button"
                 onClick={() => setPaymentMethod("wallet")}
@@ -619,10 +641,10 @@ const Plans = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setPaymentMethod("manual")}
-                className={`rounded-lg border px-3 py-3 text-sm font-semibold ${paymentMethod === "manual" ? "border-blue-600 bg-blue-50 text-blue-800" : "border-slate-200 text-slate-600"}`}
+                onClick={() => setPaymentMethod("deposit")}
+                className={`rounded-lg border px-3 py-3 text-sm font-semibold ${paymentMethod === "deposit" ? "border-blue-600 bg-blue-50 text-blue-800" : "border-slate-200 text-slate-600"}`}
               >
-                Transferencia móvil
+                Usar dirección de depósito
               </button>
             </div>
           )}
@@ -643,11 +665,11 @@ const Plans = () => {
             </div>
           )}
 
-          {!selectedPlan.isFree && !user?.can_access_paid_plans && paymentMethod === "manual" && !invoice && (
+          {!selectedPlan.isFree && !user?.can_access_paid_plans && paymentMethod === "deposit" && !invoice && (
             <p className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
               {user?.is_wallet_verified && user?.wallet_address
-                ? `Se comprobará el depósito enviado desde tu wallet verificada: ${user.wallet_address}`
-                : "Para detectar automáticamente tu transferencia, primero verifica la wallet desde la que enviarás los fondos."}
+                ? `Al comprar el plan aparecerá la dirección de depósito. Envía desde esta wallet verificada: ${user.wallet_address}`
+                : "Para asociar y verificar automáticamente el depósito, primero verifica la wallet desde la que enviarás los fondos."}
             </p>
           )}
 
@@ -664,26 +686,27 @@ const Plans = () => {
               {invoice.tx_hash && (
                 <p className="break-all">Transacción: {invoice.tx_hash}</p>
               )}
-              {paymentMethod === "manual" && invoice.status !== "confirmed" && (
+              {paymentMethod === "deposit" && (
                 <div className="space-y-2">
-                  <label htmlFor="plan-payment-tx" className="block font-medium">
-                    Si ya transferiste, puedes pegar aquí el hash de la transacción:
+                  <label htmlFor="plan-payment-screenshot" className="block font-medium">
+                    Adjunta una captura del comprobante para que quede disponible en el administrador:
                   </label>
                   <input
-                    id="plan-payment-tx"
-                    value={transactionHash}
-                    onChange={(event) => setTransactionHash(event.target.value)}
-                    placeholder="0x..."
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    id="plan-payment-screenshot"
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePaymentScreenshotUpload}
+                    disabled={isLoading}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                   />
-                  <button
-                    type="button"
-                    onClick={handleTransactionHashSubmit}
-                    disabled={isLoading || !transactionHash.trim()}
-                    className="w-full rounded-lg border border-blue-300 bg-white py-2 font-semibold text-blue-800 disabled:opacity-60"
-                  >
-                    Verificar transacción
-                  </button>
+                  {invoice.has_receipt && (
+                    <p className="text-sm font-medium text-emerald-700" role="status">
+                      Captura recibida; ya está disponible para revisión en el administrador.
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-600">
+                    La captura sirve como comprobante visual. La activación automática depende de la verificación del depósito en BSC.
+                  </p>
                 </div>
               )}
               {paymentMethod === "wallet" && invoice.status !== "confirmed" && !invoice.tx_hash && (
@@ -699,7 +722,7 @@ const Plans = () => {
             type="submit"
             disabled={
               isLoading
-              || Boolean(invoice && paymentMethod === "manual")
+              || Boolean(invoice && paymentMethod === "deposit")
               || Boolean(invoice?.tx_hash && paymentMethod === "wallet")
             }
             className="w-full rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800"
@@ -708,7 +731,7 @@ const Plans = () => {
               ? "Procesando..."
               : selectedPlan.isFree || user?.can_access_paid_plans
                 ? "Activar Plan"
-                : paymentMethod === "manual"
+                : paymentMethod === "deposit"
                   ? invoice ? "Esperando confirmación..." : "Mostrar datos para transferir"
                   : invoice?.tx_hash
                     ? "Esperando confirmación..."

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from io import BytesIO
 from types import SimpleNamespace
 
 from django.core.management import call_command
@@ -7,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APIRequestFactory, APIClient, force_authenticate
 from unittest.mock import patch
 
@@ -626,6 +628,75 @@ class PlanPaymentInvoiceTests(TestCase):
         invoice_two.refresh_from_db()
         self.assertEqual(invoice_two.status, 'pending')
         self.assertEqual(second_user.user_plan.plan_name, 'Free')
+
+    def test_screenshot_is_uploaded_and_only_available_to_admin(self):
+        invoice = PlanPaymentInvoice.objects.create(
+            user=self.user,
+            plan_name='Starter',
+            usdt_amount=7,
+            payer_address=self.user.wallet_address,
+            recipient_address='0x' + ('3' * 40),
+            start_block=1,
+            last_scanned_block=1,
+        )
+        image_buffer = BytesIO()
+        Image.new('RGB', (2, 2), color='white').save(image_buffer, format='PNG')
+        image = SimpleUploadedFile(
+            'payment-proof.png',
+            image_buffer.getvalue(),
+            content_type='image/png',
+        )
+
+        response = self.client.post(
+            f'/api/users/plan-payment-invoices/{invoice.pk}/receipt/',
+            {'screenshot': image},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['has_receipt'])
+        invoice.refresh_from_db()
+        self.addCleanup(
+            invoice.payment_screenshot.storage.delete,
+            invoice.payment_screenshot.name,
+        )
+
+        admin_user = self.User.objects.create_superuser(
+            username='plan-payment-admin',
+            email='plan-payment-admin@example.com',
+            password='Password123!',
+        )
+        admin_client = APIClient()
+        admin_client.force_login(admin_user)
+        admin_response = admin_client.get(
+            f'/admin/users/planpaymentinvoice/{invoice.pk}/receipt/'
+        )
+
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertEqual(admin_response['Content-Type'], 'image/png')
+        self.assertEqual(
+            self.client.get(
+                f'/admin/users/planpaymentinvoice/{invoice.pk}/receipt/'
+            ).status_code,
+            302,
+        )
+        self.assertEqual(
+            self.client.get(f'/media/{invoice.payment_screenshot.name}').status_code,
+            404,
+        )
+        admin_response.close()
+
+        other_user = self.User.objects.create_user(
+            username='plan-payment-other',
+            email='plan-payment-other@example.com',
+            password='Password123!',
+        )
+        other_client = APIClient()
+        other_client.force_authenticate(other_user)
+        private_response = other_client.post(
+            f'/api/users/plan-payment-invoices/{invoice.pk}/receipt/'
+        )
+        self.assertEqual(private_response.status_code, 404)
 
 
 class AdminNotificationTests(TestCase):

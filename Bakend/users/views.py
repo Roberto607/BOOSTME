@@ -1,6 +1,7 @@
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate, get_user_model
@@ -66,6 +67,7 @@ from .serializers import (
     UserSerializer,
     RegisterSerializer,
     ActivatePlanSerializer,
+    PlanPaymentReceiptSerializer,
     WithdrawSerializer,
 )
 
@@ -1140,6 +1142,7 @@ def _serialize_plan_payment_invoice(invoice, request):
         'recipient_address': invoice.recipient_address,
         'payer_address': invoice.payer_address,
         'status': invoice.status,
+        'has_receipt': bool(invoice.payment_screenshot),
         'tx_hash': invoice.tx_hash or invoice.submitted_tx_hash,
         'confirmations_required': settings.PLAN_PAYMENT_CONFIRMATIONS,
         'message': (
@@ -1160,7 +1163,7 @@ class PlanPaymentInvoiceView(APIView):
     def post(self, request):
         plan_name = request.data.get('plan')
         payment_method = request.data.get('payment_method')
-        if payment_method not in ('wallet', 'manual'):
+        if payment_method not in ('wallet', 'deposit', 'manual'):
             return Response(
                 {'error': 'Selecciona un método de pago válido.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -1186,7 +1189,7 @@ class PlanPaymentInvoiceView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        if payment_method == 'manual':
+        if payment_method in ('deposit', 'manual'):
             verified_address = request.user.wallet_address or ''
             if (
                 not request.user.is_wallet_verified
@@ -1298,6 +1301,36 @@ class PlanPaymentInvoiceStatusView(APIView):
                 {'error': str(error), 'code': 'payment_verification_unavailable'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+        return Response(_serialize_plan_payment_invoice(invoice, request))
+
+
+class PlanPaymentReceiptView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, invoice_id):
+        invoice = PlanPaymentInvoice.objects.filter(
+            pk=invoice_id,
+            user=request.user,
+        ).first()
+        if not invoice:
+            return Response(
+                {'error': 'No se encontró el pago pendiente.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if invoice.payment_screenshot:
+            return Response(
+                {'error': 'Ya se adjuntó una captura para este pago.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        serializer = PlanPaymentReceiptSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        invoice.payment_screenshot = serializer.validated_data['screenshot']
+        invoice.save(update_fields=['payment_screenshot'])
         return Response(_serialize_plan_payment_invoice(invoice, request))
 
 

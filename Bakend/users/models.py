@@ -1,12 +1,20 @@
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.utils import timezone
+from django.utils.deconstruct import deconstructible
 from decimal import Decimal
 import uuid
 
 MINIMUM_EARNED_FOR_WITHDRAWAL = Decimal('600.00')
 WEEKLY_WITHDRAWAL_LIMIT = Decimal('600.00')
+
+
+@deconstructible
+class PrivatePlanReceiptStorage(FileSystemStorage):
+    def __init__(self):
+        super().__init__(location=settings.PRIVATE_MEDIA_ROOT, base_url=None)
 
 
 class User(AbstractUser):
@@ -439,6 +447,12 @@ class PlanPaymentInvoice(models.Model):
     last_scanned_block = models.PositiveBigIntegerField()
     submitted_tx_hash = models.CharField(max_length=66, blank=True, null=True)
     tx_hash = models.CharField(max_length=66, unique=True, blank=True, null=True)
+    payment_screenshot = models.ImageField(
+        upload_to='plan_payment_receipts/',
+        storage=PrivatePlanReceiptStorage(),
+        blank=True,
+        null=True,
+    )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
     confirmed_at = models.DateTimeField(null=True, blank=True)

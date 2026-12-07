@@ -1,7 +1,12 @@
 # accounts/admin.py
+from mimetypes import guess_type
+
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from .models import AdminNotification, User
+from django.http import FileResponse, Http404
+from django.urls import path, reverse
+from django.utils.html import format_html
+from .models import AdminNotification, PlanPaymentInvoice, User
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
@@ -55,4 +60,74 @@ class AdminNotificationAdmin(admin.ModelAdmin):
         queryset.update(is_read=False)
 
     def has_add_permission(self, request):
+        return False
+
+
+@admin.register(PlanPaymentInvoice)
+class PlanPaymentInvoiceAdmin(admin.ModelAdmin):
+    list_display = (
+        'user',
+        'plan_name',
+        'usdt_amount',
+        'status',
+        'tx_hash',
+        'receipt_link',
+        'created_at',
+    )
+    list_filter = ('status', 'plan_name', 'created_at')
+    search_fields = ('user__username', 'user__email', 'payer_address', 'tx_hash')
+    readonly_fields = (
+        'user',
+        'plan_name',
+        'usdt_amount',
+        'payer_address',
+        'recipient_address',
+        'start_block',
+        'last_scanned_block',
+        'submitted_tx_hash',
+        'tx_hash',
+        'status',
+        'created_at',
+        'confirmed_at',
+        'receipt_link',
+    )
+    ordering = ('-created_at',)
+
+    def get_urls(self):
+        custom_urls = [
+            path(
+                '<uuid:object_id>/receipt/',
+                self.admin_site.admin_view(self.view_receipt),
+                name='users_planpaymentinvoice_receipt',
+            ),
+        ]
+        return custom_urls + super().get_urls()
+
+    def receipt_link(self, obj):
+        if not obj.payment_screenshot:
+            return 'Sin captura'
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener">Ver captura</a>',
+            reverse('admin:users_planpaymentinvoice_receipt', args=[obj.pk]),
+        )
+    receipt_link.short_description = 'Comprobante'
+
+    def view_receipt(self, request, object_id):
+        invoice = self.get_object(request, object_id)
+        if (
+            not invoice
+            or not self.has_view_permission(request, invoice)
+            or not invoice.payment_screenshot
+        ):
+            raise Http404
+
+        return FileResponse(
+            invoice.payment_screenshot.open('rb'),
+            content_type=guess_type(invoice.payment_screenshot.name)[0] or 'application/octet-stream',
+        )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False

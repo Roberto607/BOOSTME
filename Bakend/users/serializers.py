@@ -21,6 +21,16 @@ class UserPlanSerializer(serializers.ModelSerializer):
             'updated_at'
         ]
 
+
+class PlanPaymentReceiptSerializer(serializers.Serializer):
+    screenshot = serializers.ImageField()
+
+    def validate_screenshot(self, screenshot):
+        if screenshot.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError('La captura no puede superar los 5 MB.')
+        return screenshot
+
+
 class UserSerializer(serializers.ModelSerializer):
     user_plan = UserPlanSerializer(read_only=True)
     referral_code = serializers.SerializerMethodField()

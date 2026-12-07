@@ -38,5 +38,10 @@ urlpatterns = [
         views.PlanPaymentInvoiceStatusView.as_view(),
         name='plan-payment-invoice-status',
     ),
+    path(
+        'plan-payment-invoices/<uuid:invoice_id>/receipt/',
+        views.PlanPaymentReceiptView.as_view(),
+        name='plan-payment-invoice-receipt',
+    ),
 ]
 
