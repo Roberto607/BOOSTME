@@ -28,5 +28,15 @@ urlpatterns = [
     
     # Planes
     path('activate-plan/', views.ActivatePlanView.as_view(), name='activate-plan'),
+    path(
+        'plan-payment-invoices/',
+        views.PlanPaymentInvoiceView.as_view(),
+        name='plan-payment-invoice-create',
+    ),
+    path(
+        'plan-payment-invoices/<uuid:invoice_id>/',
+        views.PlanPaymentInvoiceStatusView.as_view(),
+        name='plan-payment-invoice-status',
+    ),
 ]
 

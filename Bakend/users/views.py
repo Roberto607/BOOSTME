@@ -49,8 +49,18 @@ from .tokens import password_reset_token
 from .models import (
     MINIMUM_EARNED_FOR_WITHDRAWAL,
     User,
+    PlanPaymentInvoice,
     Transaction,
     UserPlan,
+)
+from plan.models import PlanDefinition
+from .plan_payments import (
+    InvalidPaymentTransaction,
+    PaymentConfigurationError,
+    check_plan_payment,
+    get_bsc_payment_client,
+    normalize_wallet_address,
+    submit_plan_payment_transaction,
 )
 from .serializers import (
     UserSerializer,
@@ -1117,6 +1127,178 @@ class ActivatePlanView(APIView):
                 'code': 'activation_error',
                 'detail': str(e) if settings.DEBUG else None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def _serialize_plan_payment_invoice(invoice, request):
+    payload = {
+        'id': str(invoice.pk),
+        'plan_name': invoice.plan_name,
+        'usdt_amount': str(invoice.usdt_amount),
+        'network': 'bsc',
+        'token_address': settings.BSC_USDT_CONTRACT_ADDRESS,
+        'token_decimals': settings.BSC_USDT_DECIMALS,
+        'recipient_address': invoice.recipient_address,
+        'payer_address': invoice.payer_address,
+        'status': invoice.status,
+        'tx_hash': invoice.tx_hash or invoice.submitted_tx_hash,
+        'confirmations_required': settings.PLAN_PAYMENT_CONFIRMATIONS,
+        'message': (
+            'Pago confirmado. Activando tu plan.'
+            if invoice.status == 'confirmed'
+            else 'Esperando el depósito y sus confirmaciones en BSC.'
+        ),
+    }
+    if invoice.status == 'confirmed':
+        user = User.objects.get(pk=invoice.user_id)
+        payload['user'] = UserSerializer(user, context={'request': request}).data
+    return payload
+
+
+class PlanPaymentInvoiceView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        plan_name = request.data.get('plan')
+        payment_method = request.data.get('payment_method')
+        if payment_method not in ('wallet', 'manual'):
+            return Response(
+                {'error': 'Selecciona un método de pago válido.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        plan = PlanDefinition.objects.filter(
+            name=plan_name,
+            is_active=True,
+        ).first()
+        if not plan or plan.is_free or plan.price <= 0:
+            return Response(
+                {'error': 'El plan de pago seleccionado no es válido.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            payer_address = normalize_wallet_address(request.data.get('payer_address'))
+        except ValueError as error:
+            return Response({'error': str(error)}, status=status.HTTP_400_BAD_REQUEST)
+        except PaymentConfigurationError as error:
+            return Response(
+                {'error': str(error), 'code': 'payment_verification_unavailable'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        if payment_method == 'manual':
+            verified_address = request.user.wallet_address or ''
+            if (
+                not request.user.is_wallet_verified
+                or verified_address.lower() != payer_address.lower()
+            ):
+                return Response(
+                    {
+                        'error': 'Verifica primero esta wallet en tu cuenta para detectar el depósito automáticamente.',
+                        'code': 'verified_wallet_required',
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        elif (
+            request.user.is_wallet_verified
+            and (request.user.wallet_address or '').lower() != payer_address.lower()
+        ):
+            return Response(
+                {
+                    'error': 'Conecta la misma wallet que tienes verificada en tu cuenta.',
+                    'code': 'wallet_mismatch',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            web3, _token_address, recipient_address = get_bsc_payment_client()
+            start_block = web3.eth.block_number
+        except PaymentConfigurationError as error:
+            return Response(
+                {'error': str(error), 'code': 'payment_verification_unavailable'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except Exception as error:
+            logger.warning('Could not create BSC payment invoice (%s).', type(error).__name__)
+            return Response(
+                {
+                    'error': 'No se pudo preparar el pago en BSC. Inténtalo más tarde.',
+                    'code': 'payment_invoice_unavailable',
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        invoice = PlanPaymentInvoice.objects.create(
+            user=request.user,
+            plan_name=plan.name,
+            usdt_amount=plan.price,
+            payer_address=payer_address,
+            recipient_address=recipient_address,
+            start_block=start_block,
+            last_scanned_block=start_block,
+        )
+        return Response(
+            _serialize_plan_payment_invoice(invoice, request),
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PlanPaymentInvoiceStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_invoice(self, request, invoice_id):
+        return PlanPaymentInvoice.objects.filter(
+            pk=invoice_id,
+            user=request.user,
+        ).first()
+
+    def get(self, request, invoice_id):
+        invoice = self.get_invoice(request, invoice_id)
+        if not invoice:
+            return Response(
+                {'error': 'No se encontró el pago pendiente.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        try:
+            invoice = check_plan_payment(invoice)
+        except InvalidPaymentTransaction as error:
+            return Response(
+                {'error': str(error), 'code': 'invalid_payment_transaction'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except PaymentConfigurationError as error:
+            return Response(
+                {'error': str(error), 'code': 'payment_verification_unavailable'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(_serialize_plan_payment_invoice(invoice, request))
+
+    def post(self, request, invoice_id):
+        invoice = self.get_invoice(request, invoice_id)
+        if not invoice:
+            return Response(
+                {'error': 'No se encontró el pago pendiente.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        try:
+            invoice = submit_plan_payment_transaction(
+                invoice,
+                request.data.get('tx_hash'),
+            )
+        except ValueError as error:
+            return Response({'error': str(error)}, status=status.HTTP_400_BAD_REQUEST)
+        except InvalidPaymentTransaction as error:
+            return Response(
+                {'error': str(error), 'code': 'invalid_payment_transaction'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except PaymentConfigurationError as error:
+            return Response(
+                {'error': str(error), 'code': 'payment_verification_unavailable'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(_serialize_plan_payment_invoice(invoice, request))
 
 
 @method_decorator(csrf_exempt, name='dispatch')

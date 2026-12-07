@@ -3,6 +3,7 @@ from django.contrib.auth.models import AbstractUser
 from django.conf import settings
 from django.utils import timezone
 from decimal import Decimal
+import uuid
 
 MINIMUM_EARNED_FOR_WITHDRAWAL = Decimal('600.00')
 WEEKLY_WITHDRAWAL_LIMIT = Decimal('600.00')
@@ -416,3 +417,35 @@ class UserPlan(models.Model):
                 delattr(self, '_suppress_activate')
 
         self.user.save()
+
+
+class PlanPaymentInvoice(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Pendiente'),
+        ('confirmed', 'Confirmado'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='plan_payment_invoices',
+    )
+    plan_name = models.CharField(max_length=50, choices=UserPlan.PLAN_CHOICES)
+    usdt_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    payer_address = models.CharField(max_length=42)
+    recipient_address = models.CharField(max_length=42)
+    start_block = models.PositiveBigIntegerField()
+    last_scanned_block = models.PositiveBigIntegerField()
+    submitted_tx_hash = models.CharField(max_length=66, blank=True, null=True)
+    tx_hash = models.CharField(max_length=66, unique=True, blank=True, null=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'users_plan_payment_invoice'
+        ordering = ('-created_at',)
+
+    def __str__(self):
+        return f'{self.user.username} - {self.plan_name} ({self.status})'

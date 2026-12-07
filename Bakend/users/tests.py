@@ -1,4 +1,5 @@
 from datetime import timedelta
+from types import SimpleNamespace
 
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -10,7 +11,19 @@ from rest_framework.test import APIRequestFactory, APIClient, force_authenticate
 from unittest.mock import patch
 
 from users.views import ProfileView
-from users.models import AdminNotification, Transaction, UserPlan
+from users.models import (
+    AdminNotification,
+    PlanPaymentInvoice,
+    Transaction,
+    UserPlan,
+)
+from users.plan_payments import (
+    InvalidPaymentTransaction,
+    TRANSFER_TOPIC,
+    _activate_paid_plan,
+    _log_matches_invoice,
+)
+from plan.models import PlanDefinition
 from referrals.models import ReferralSystem
 from Bakend import settings as backend_settings
 
@@ -477,6 +490,142 @@ class PaidPlanAccessTests(TestCase):
 
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.data['code'], 'payment_verification_required')
+
+
+class PlanPaymentInvoiceTests(TestCase):
+    def setUp(self):
+        self.User = get_user_model()
+        self.user = self.User.objects.create_user(
+            username='plan-payment-user',
+            email='plan-payment-user@example.com',
+            password='Password123!',
+            wallet_address='0x' + ('1' * 40),
+            is_wallet_verified=True,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.plan = PlanDefinition.objects.filter(name='Starter').first()
+        if self.plan:
+            self.plan.price = 7
+            self.plan.is_free = False
+            self.plan.is_active = True
+            self.plan.save()
+        else:
+            self.plan = PlanDefinition.objects.create(
+                name='Starter',
+                slug='starter-payment-test',
+                price=7,
+                is_free=False,
+                is_active=True,
+            )
+
+    def test_mobile_invoice_uses_verified_wallet_and_server_plan_price(self):
+        web3_client = SimpleNamespace(eth=SimpleNamespace(block_number=12345))
+        with (
+            patch('users.views.normalize_wallet_address', return_value=self.user.wallet_address),
+            patch(
+                'users.views.get_bsc_payment_client',
+                return_value=(
+                    web3_client,
+                    '0x' + ('2' * 40),
+                    '0x' + ('3' * 40),
+                ),
+            ),
+        ):
+            response = self.client.post(
+                '/api/users/plan-payment-invoices/',
+                {
+                    'plan': 'Starter',
+                    'payment_method': 'manual',
+                    'payer_address': self.user.wallet_address,
+                },
+                format='json',
+            )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        invoice = PlanPaymentInvoice.objects.get(pk=response.data['id'])
+        self.assertEqual(invoice.usdt_amount, self.plan.price)
+        self.assertEqual(invoice.payer_address, self.user.wallet_address)
+        self.assertEqual(invoice.recipient_address, '0x' + ('3' * 40))
+        self.assertEqual(invoice.last_scanned_block, 12345)
+
+    def test_mobile_invoice_rejects_unverified_wallet(self):
+        self.user.is_wallet_verified = False
+        self.user.save(update_fields=['is_wallet_verified'])
+        with patch('users.views.normalize_wallet_address', return_value=self.user.wallet_address):
+            with patch('users.views.get_bsc_payment_client') as get_payment_client:
+                response = self.client.post(
+                    '/api/users/plan-payment-invoices/',
+                    {
+                        'plan': 'Starter',
+                        'payment_method': 'manual',
+                        'payer_address': self.user.wallet_address,
+                    },
+                    format='json',
+                )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['code'], 'verified_wallet_required')
+        get_payment_client.assert_not_called()
+
+    def test_transfer_log_must_match_wallets_and_exact_usdt_amount(self):
+        invoice = PlanPaymentInvoice(
+            payer_address='0x' + ('1' * 40),
+            recipient_address='0x' + ('3' * 40),
+            usdt_amount='7.00',
+        )
+
+        def address_topic(address):
+            return bytes.fromhex(address[2:].rjust(64, '0'))
+
+        log = {
+            'address': '0x' + ('2' * 40),
+            'topics': [
+                bytes.fromhex(TRANSFER_TOPIC[2:]),
+                address_topic(invoice.payer_address),
+                address_topic(invoice.recipient_address),
+            ],
+            'data': (7 * 10**18).to_bytes(32, 'big'),
+        }
+
+        self.assertTrue(_log_matches_invoice(log, invoice, log['address']))
+        log['data'] = (6 * 10**18).to_bytes(32, 'big')
+        self.assertFalse(_log_matches_invoice(log, invoice, log['address']))
+
+    def test_confirmed_transaction_cannot_be_reused_by_another_invoice(self):
+        second_user = self.User.objects.create_user(
+            username='plan-payment-user-2',
+            email='plan-payment-user-2@example.com',
+            password='Password123!',
+        )
+        shared_hash = '0x' + ('a' * 64)
+        invoice_one = PlanPaymentInvoice.objects.create(
+            user=self.user,
+            plan_name='Starter',
+            usdt_amount=7,
+            payer_address=self.user.wallet_address,
+            recipient_address='0x' + ('3' * 40),
+            start_block=1,
+            last_scanned_block=1,
+        )
+        invoice_two = PlanPaymentInvoice.objects.create(
+            user=second_user,
+            plan_name='Starter',
+            usdt_amount=7,
+            payer_address='0x' + ('4' * 40),
+            recipient_address='0x' + ('3' * 40),
+            start_block=1,
+            last_scanned_block=1,
+        )
+
+        _activate_paid_plan(invoice_one, shared_hash)
+
+        with self.assertRaises(InvalidPaymentTransaction):
+            _activate_paid_plan(invoice_two, shared_hash)
+
+        invoice_two.refresh_from_db()
+        self.assertEqual(invoice_two.status, 'pending')
+        self.assertEqual(second_user.user_plan.plan_name, 'Free')
 
 
 class AdminNotificationTests(TestCase):

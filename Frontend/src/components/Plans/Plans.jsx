@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { API_BASE_URL, PLANS_API_BASE_URL } from "../../Base";
@@ -44,6 +44,13 @@ const Plans = () => {
   const [web3, setWeb3] = useState(null);
   const [account, setAccount] = useState(null);
   const [plans, setPlans] = useState([]);
+  const [paymentMethod, setPaymentMethod] = useState(
+    () => window.matchMedia("(max-width: 767px)").matches ? "manual" : "wallet"
+  );
+  const [invoice, setInvoice] = useState(null);
+  const [transactionHash, setTransactionHash] = useState("");
+  const invoiceNavigationRef = useRef(false);
+  const invoiceRestoreAttemptedRef = useRef(false);
 
   useEffect(() => {
     const loadPlans = async () => {
@@ -67,6 +74,75 @@ const Plans = () => {
   }, []);
 
   useEffect(() => {
+    if (!user?.id || !plans.length || invoiceRestoreAttemptedRef.current) return undefined;
+
+    let active = true;
+    invoiceRestoreAttemptedRef.current = true;
+    const storageKey = `boostme-plan-payment-${user.id}`;
+    const restoreInvoice = async () => {
+      let savedInvoice;
+      try {
+        savedInvoice = JSON.parse(window.localStorage.getItem(storageKey) || "null");
+      } catch {
+        window.localStorage.removeItem(storageKey);
+        return;
+      }
+      if (!savedInvoice?.id || !savedInvoice?.plan_name) return;
+
+      const savedPlan = plans.find((plan) => plan.name === savedInvoice.plan_name);
+      if (!savedPlan) {
+        window.localStorage.removeItem(storageKey);
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/plan-payment-invoices/${savedInvoice.id}/`,
+          { credentials: "include" }
+        );
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          window.localStorage.removeItem(storageKey);
+          return;
+        }
+        if (!active) return;
+
+        setSelectedPlan({
+          ...savedPlan,
+          name: savedPlan.name,
+          price: Number(savedPlan.price || 0),
+          isFree: Boolean(savedPlan.is_free),
+          recommended: Boolean(savedPlan.recommended),
+          features: getPlanFeatures(savedPlan.features),
+        });
+        setPaymentMethod(savedInvoice.payment_method || "manual");
+        setInvoice(data);
+      } catch {
+        if (active) setError("No se pudo recuperar el pago pendiente. Vuelve a intentarlo.");
+      }
+    };
+
+    restoreInvoice();
+    return () => {
+      active = false;
+    };
+  }, [plans, user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || !invoice?.id) return;
+    const storageKey = `boostme-plan-payment-${user.id}`;
+    if (invoice.status === "confirmed") {
+      window.localStorage.removeItem(storageKey);
+      return;
+    }
+    window.localStorage.setItem(storageKey, JSON.stringify({
+      id: invoice.id,
+      plan_name: invoice.plan_name,
+      payment_method: paymentMethod,
+    }));
+  }, [invoice, paymentMethod, user?.id]);
+
+  useEffect(() => {
     if (loading) return;
 
     setShowVerification(false);
@@ -79,11 +155,16 @@ const Plans = () => {
   const connectWallet = async () => {
     try {
       if (!window.trustwallet) {
-        setError("Instala Trust Wallet en tu navegador");
+        setError("Abre esta página en el navegador de Trust Wallet o usa la opción de transferencia.");
         return;
       }
       await window.trustwallet.request({ method: "eth_requestAccounts" });
       const web3Instance = new Web3(window.trustwallet);
+      const chainId = Number(await web3Instance.eth.getChainId());
+      if (chainId !== 56) {
+        setError("Cambia la red de Trust Wallet a BNB Smart Chain (BSC) y vuelve a conectar.");
+        return;
+      }
       const accounts = await web3Instance.eth.getAccounts();
       setWeb3(web3Instance);
       setAccount(accounts[0]);
@@ -97,7 +178,7 @@ const Plans = () => {
   /* ========================
      TRANSFERENCIA
   ======================== */
-  const transferUSDT = async (amount) => {
+  const transferUSDT = async (amount, recipientAddress, tokenAddress, tokenDecimals) => {
     try {
       const contract = new web3.eth.Contract(
         [
@@ -112,20 +193,105 @@ const Plans = () => {
             type: "function",
           },
         ],
-        "0x55d398326f99059fF775485246999027B3197955"
+        tokenAddress
       );
 
-      const amountWei = web3.utils.toWei(amount.toString(), "mwei");
+      const [whole, fraction = ""] = String(amount).split(".");
+      if (!/^\d+$/.test(whole) || !/^\d*$/.test(fraction) || fraction.length > tokenDecimals) {
+        throw new Error("El importe del plan no se puede representar con los decimales del token.");
+      }
+      const amountWei = (
+        BigInt(whole) * (10n ** BigInt(tokenDecimals))
+        + BigInt(fraction.padEnd(tokenDecimals, "0") || "0")
+      ).toString();
       const result = await contract.methods
-        .transfer("0x879464FD10061497CCfB3c9E05a795EbAE1e8018", amountWei)
+        .transfer(recipientAddress, amountWei)
         .send({ from: account });
 
-      return result.status;
+      if (!result.status || !result.transactionHash) {
+        throw new Error("La wallet no confirmó el envío.");
+      }
+      return result.transactionHash;
     } catch {
-      setError("Error en la transacción");
-      return false;
+      setError("No se pudo completar el envío en BSC. Revisa la red y el saldo de USDT y vuelve a intentarlo.");
+      return null;
     }
   };
+
+  const createPaymentInvoice = async (method, payerAddress) => {
+    const response = await fetch(`${API_BASE_URL}/plan-payment-invoices/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        plan: selectedPlan.name,
+        payment_method: method,
+        payer_address: payerAddress,
+      }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.error || "No se pudo iniciar el pago.");
+    }
+    return data;
+  };
+
+  const sendTransactionHash = async (invoiceId, hash) => {
+    const response = await fetch(`${API_BASE_URL}/plan-payment-invoices/${invoiceId}/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ tx_hash: hash }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.error || "No se pudo verificar esta transacción.");
+    }
+    return data;
+  };
+
+  useEffect(() => {
+    if (!invoice?.id || invoice.status === "confirmed") return undefined;
+
+    let active = true;
+    const checkStatus = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/plan-payment-invoices/${invoice.id}/`, {
+          credentials: "include",
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(data?.error || "No se pudo consultar el estado del pago.");
+        }
+        if (active) setInvoice(data);
+      } catch (statusError) {
+        if (active) setError(statusError.message);
+      }
+    };
+
+    checkStatus();
+    const intervalId = window.setInterval(checkStatus, 10000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [invoice?.id, invoice?.status]);
+
+  useEffect(() => {
+    if (
+      invoice?.status !== "confirmed"
+      || !invoice.user
+      || invoiceNavigationRef.current
+    ) return;
+
+    invoiceNavigationRef.current = true;
+    if (user?.id) {
+      window.localStorage.removeItem(`boostme-plan-payment-${user.id}`);
+    }
+    setUser({ ...user, ...invoice.user });
+    setIsAuthenticated(true);
+    navigate("/dashboard/tasks");
+  }, [invoice, navigate, setIsAuthenticated, setUser, user]);
 
   const activatePlan = async (plan) => {
     const response = await fetch(`${API_BASE_URL}/activate-plan/`, {
@@ -185,13 +351,14 @@ const Plans = () => {
     setError("");
     setMessage("");
 
-    if (!normalizedPlan.isFree && !user?.can_access_paid_plans) {
-      setError("Los planes pagos están temporalmente desactivados hasta que el servidor pueda verificar los pagos.");
-      return;
-    }
-
     if (!normalizedPlan.isFree) {
       setSelectedPlan(normalizedPlan);
+      setInvoice(null);
+      setTransactionHash("");
+      setPaymentMethod(
+        window.matchMedia("(max-width: 767px)").matches ? "manual" : "wallet"
+      );
+      invoiceNavigationRef.current = false;
       return;
     }
 
@@ -215,34 +382,68 @@ const Plans = () => {
     setError("");
     setMessage("");
 
-    if (!selectedPlan.isFree && !user?.can_access_paid_plans) {
-      setError("Los planes pagos están temporalmente desactivados hasta que el servidor pueda verificar los pagos.");
-      setIsLoading(false);
-      return;
-    }
-
     if (!isAuthenticated || !user) {
       setIsLoading(false);
       navigate('/login', { state: { from: '/deposit' } });
       return;
     }
 
-    if (!selectedPlan.isFree && !user?.can_access_paid_plans && !walletConnected) {
-      setError("Conecta tu Trust Wallet");
-      setIsLoading(false);
-      return;
-    }
-
-    if (!selectedPlan.isFree && !user?.can_access_paid_plans) {
-      const success = await transferUSDT(selectedPlan.price);
-      if (!success) return setIsLoading(false);
-    }
-
     try {
-      await activatePlan(selectedPlan);
-      navigate('/dashboard/tasks');
+      if (selectedPlan.isFree || user?.can_access_paid_plans) {
+        await activatePlan(selectedPlan);
+        navigate('/dashboard/tasks');
+        return;
+      }
+
+      if (paymentMethod === "manual") {
+        if (!user.is_wallet_verified || !user.wallet_address) {
+          throw new Error("Primero verifica la wallet que usarás para transferir en tu cuenta.");
+        }
+        if (!invoice) {
+          const createdInvoice = await createPaymentInvoice("manual", user.wallet_address);
+          setInvoice(createdInvoice);
+          setMessage("Envía el importe exacto desde tu wallet verificada. La activación se hará al confirmar el depósito.");
+        }
+        return;
+      }
+
+      if (!walletConnected || !account || !web3) {
+        throw new Error("Conecta Trust Wallet en la red BNB Smart Chain (BSC).");
+      }
+
+      let activeInvoice = invoice;
+      if (!activeInvoice) {
+        activeInvoice = await createPaymentInvoice("wallet", account);
+        setInvoice(activeInvoice);
+      }
+      const hash = await transferUSDT(
+        activeInvoice.usdt_amount,
+        activeInvoice.recipient_address,
+        activeInvoice.token_address,
+        activeInvoice.token_decimals
+      );
+      if (!hash) return;
+
+      setTransactionHash(hash);
+      setInvoice({ ...activeInvoice, tx_hash: hash });
+      const data = await sendTransactionHash(activeInvoice.id, hash);
+      setInvoice(data);
     } catch (activationError) {
       setError(activationError.message || "No se pudo activar el plan.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleTransactionHashSubmit = async () => {
+    if (!invoice?.id || !transactionHash.trim()) return;
+    setIsLoading(true);
+    setError("");
+    try {
+      const data = await sendTransactionHash(invoice.id, transactionHash.trim());
+      setInvoice(data);
+    } catch (hashError) {
+      setError(hashError.message || "No se pudo verificar esta transacción.");
     } finally {
       setIsLoading(false);
     }
@@ -293,11 +494,7 @@ const Plans = () => {
             <p className="mx-auto mb-6 max-w-3xl rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-sm text-emerald-900" role="status">
               Esta cuenta puede activar cualquier plan sin realizar un pago.
             </p>
-          ) : (
-            <p className="mx-auto mb-6 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900" role="status">
-              Las activaciones pagadas están pausadas temporalmente mientras se implementa la verificación del pago en el servidor. No envíes USDT por estos planes.
-            </p>
-          )}
+          ) : null}
 
           {error && (
             <p className="mx-auto mb-4 max-w-2xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
@@ -355,10 +552,10 @@ const Plans = () => {
                 </ul>
 
                 <button
-                  disabled={!plan.is_free && !user?.can_access_paid_plans}
+                  disabled={isLoading}
                   className="catalog-card-action flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  {plan.is_free || user?.can_access_paid_plans ? 'Seleccionar' : 'Temporalmente no disponible'}
+                  Seleccionar
                   {plan.is_free && <ArrowRight className="w-5 h-5" />}
                 </button>
               </div>
@@ -375,13 +572,17 @@ const Plans = () => {
         >
           <div className="flex justify-between bg-gray-100 p-4 rounded-lg mb-4">
             <strong>{selectedPlan.name}</strong>
-            <button
-              type="button"
-              onClick={() => setSelectedPlan(null)}
-              className="text-blue-600 font-semibold"
-            >
-              Cambiar
-            </button>
+            {invoice ? (
+              <span className="text-sm font-medium text-slate-600">Pago en proceso</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSelectedPlan(null)}
+                className="text-blue-600 font-semibold"
+              >
+                Cambiar
+              </button>
+            )}
           </div>
 
           {message && (
@@ -407,22 +608,113 @@ const Plans = () => {
             </div>
           )}
 
-          {!selectedPlan.isFree && !walletConnected && (
-            <button
-              type="button"
-              onClick={connectWallet}
-              className="mb-3 w-full rounded-lg border border-sky-200 bg-sky-50 py-3 font-semibold text-sky-800 transition hover:bg-sky-100"
-            >
-              Conectar Trust Wallet
-            </button>
+          {!selectedPlan.isFree && !user?.can_access_paid_plans && !invoice && (
+            <div className="mb-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("wallet")}
+                className={`rounded-lg border px-3 py-3 text-sm font-semibold ${paymentMethod === "wallet" ? "border-blue-600 bg-blue-50 text-blue-800" : "border-slate-200 text-slate-600"}`}
+              >
+                Pagar con wallet
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("manual")}
+                className={`rounded-lg border px-3 py-3 text-sm font-semibold ${paymentMethod === "manual" ? "border-blue-600 bg-blue-50 text-blue-800" : "border-slate-200 text-slate-600"}`}
+              >
+                Transferencia móvil
+              </button>
+            </div>
+          )}
+
+          {!selectedPlan.isFree && !user?.can_access_paid_plans && paymentMethod === "wallet" && (
+            <div className="mb-4">
+              {walletConnected ? (
+                <p className="mb-2 break-all text-sm text-emerald-700">Wallet conectada: {account}</p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={connectWallet}
+                  className="w-full rounded-lg border border-sky-200 bg-sky-50 py-3 font-semibold text-sky-800 transition hover:bg-sky-100"
+                >
+                  Conectar Trust Wallet (BSC)
+                </button>
+              )}
+            </div>
+          )}
+
+          {!selectedPlan.isFree && !user?.can_access_paid_plans && paymentMethod === "manual" && !invoice && (
+            <p className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+              {user?.is_wallet_verified && user?.wallet_address
+                ? `Se comprobará el depósito enviado desde tu wallet verificada: ${user.wallet_address}`
+                : "Para detectar automáticamente tu transferencia, primero verifica la wallet desde la que enviarás los fondos."}
+            </p>
+          )}
+
+          {invoice && (
+            <div className="mb-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">
+              <p><strong>Red:</strong> BNB Smart Chain (BSC)</p>
+              <p className="break-all"><strong>Token:</strong> USDT (BEP-20) {invoice.token_address}</p>
+              <p><strong>Importe exacto:</strong> {invoice.usdt_amount} USDT</p>
+              <p className="break-all"><strong>Dirección para depositar:</strong> {invoice.recipient_address}</p>
+              <p className="break-all"><strong>Wallet de origen:</strong> {invoice.payer_address}</p>
+              <p className="font-semibold" role="status">
+                Estado: {invoice.status === "confirmed" ? "Confirmado" : "Esperando el depósito y las confirmaciones de la red"}
+              </p>
+              {invoice.tx_hash && (
+                <p className="break-all">Transacción: {invoice.tx_hash}</p>
+              )}
+              {paymentMethod === "manual" && invoice.status !== "confirmed" && (
+                <div className="space-y-2">
+                  <label htmlFor="plan-payment-tx" className="block font-medium">
+                    Si ya transferiste, puedes pegar aquí el hash de la transacción:
+                  </label>
+                  <input
+                    id="plan-payment-tx"
+                    value={transactionHash}
+                    onChange={(event) => setTransactionHash(event.target.value)}
+                    placeholder="0x..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleTransactionHashSubmit}
+                    disabled={isLoading || !transactionHash.trim()}
+                    className="w-full rounded-lg border border-blue-300 bg-white py-2 font-semibold text-blue-800 disabled:opacity-60"
+                  >
+                    Verificar transacción
+                  </button>
+                </div>
+              )}
+              {paymentMethod === "wallet" && invoice.status !== "confirmed" && !invoice.tx_hash && (
+                <p>Completa el envío desde Trust Wallet; la pantalla comprobará la confirmación automáticamente.</p>
+              )}
+              <p className="text-xs text-slate-600">
+                Se requieren {invoice.confirmations_required} confirmaciones. No envíes desde otra wallet distinta a la indicada.
+              </p>
+            </div>
           )}
 
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={
+              isLoading
+              || Boolean(invoice && paymentMethod === "manual")
+              || Boolean(invoice?.tx_hash && paymentMethod === "wallet")
+            }
             className="w-full rounded-lg bg-slate-900 py-3 font-semibold text-white transition hover:bg-slate-800"
           >
-            {isLoading ? "Activando..." : "Activar Plan"}
+            {isLoading
+              ? "Procesando..."
+              : selectedPlan.isFree || user?.can_access_paid_plans
+                ? "Activar Plan"
+                : paymentMethod === "manual"
+                  ? invoice ? "Esperando confirmación..." : "Mostrar datos para transferir"
+                  : invoice?.tx_hash
+                    ? "Esperando confirmación..."
+                    : invoice
+                      ? "Reintentar pago"
+                      : "Pagar y activar"}
           </button>
         </form>
       )}
