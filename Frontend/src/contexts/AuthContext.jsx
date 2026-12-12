@@ -35,6 +35,7 @@ export const AuthProvider = ({ children }) => {
     const location = useLocation();
     const expirationInProgressRef = useRef(false);
     const lastActivityWriteRef = useRef(0);
+    const accessTokenRef = useRef(null);
     const [authState, setAuthState] = useState(() => {
         if (typeof window === 'undefined') {
             return { isAuthenticated: false, user: null, accessToken: null, loading: true };
@@ -47,6 +48,10 @@ export const AuthProvider = ({ children }) => {
             loading: true
         };
     });
+
+    useEffect(() => {
+        accessTokenRef.current = authState.accessToken;
+    }, [authState.accessToken]);
 
     // Función para actualizar el estado de autenticación
     const updateAuthState = useCallback((updates) => {
@@ -97,11 +102,11 @@ export const AuthProvider = ({ children }) => {
 
     const buildAuthHeaders = useCallback((headers = {}) => {
         const finalHeaders = { ...headers };
-        if (authState.accessToken) {
-            finalHeaders.Authorization = `Bearer ${authState.accessToken}`;
+        if (accessTokenRef.current) {
+            finalHeaders.Authorization = `Bearer ${accessTokenRef.current}`;
         }
         return finalHeaders;
-    }, [authState.accessToken]);
+    }, []);
 
     // Helpers para exponer setters compatibles con componentes existentes
     const setUser = useCallback((user) => updateAuthState({ user }), [updateAuthState]);
@@ -125,7 +130,7 @@ export const AuthProvider = ({ children }) => {
                 if (!text) return null;
                 try {
                     return JSON.parse(text);
-                } catch (err) {
+                } catch {
                     console.error('Invalid JSON response:', text);
                     return null;
                 }
@@ -154,7 +159,7 @@ export const AuthProvider = ({ children }) => {
             console.error('Error al actualizar perfil:', error);
             throw error;
         }
-    }, [updateAuthState]);
+    }, [buildAuthHeaders, updateAuthState]);
 
     const refreshToken = useCallback(async () => {
         try {
@@ -172,7 +177,7 @@ export const AuthProvider = ({ children }) => {
                 if (!text) return null;
                 try {
                     return JSON.parse(text);
-                } catch (err) {
+                } catch {
                     console.error('Invalid JSON response:', text);
                     return null;
                 }
@@ -198,7 +203,7 @@ export const AuthProvider = ({ children }) => {
             clearAuthData();
             throw error;
         }
-    }, [clearAuthData, updateAuthState]);
+    }, [buildAuthHeaders, clearAuthData, updateAuthState]);
 
     const login = useCallback(async (credentials) => {
         try {
@@ -210,7 +215,7 @@ export const AuthProvider = ({ children }) => {
                 credentials: 'include',
                 body: JSON.stringify({
                     username: credentials.username.trim(),
-                    password: credentials.password.trim()
+                    password: credentials.password
                 })
             });
 
@@ -219,7 +224,7 @@ export const AuthProvider = ({ children }) => {
                 if (!text) return null;
                 try {
                     return JSON.parse(text);
-                } catch (err) {
+                } catch {
                     console.error('Invalid JSON response:', text);
                     return null;
                 }
@@ -416,7 +421,7 @@ export const AuthProvider = ({ children }) => {
             location.pathname.startsWith('/how-it-works');
 
         if (isPublicPath) {
-            updateAuthState({ loading: false, isAuthenticated: false, user: null, accessToken: null });
+            updateAuthState({ loading: false });
         } else {
             initializeAuth();
         }

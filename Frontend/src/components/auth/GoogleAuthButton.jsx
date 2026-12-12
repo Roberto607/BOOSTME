@@ -34,8 +34,8 @@ const GoogleAuthButton = ({ onCredential, disabled = false }) => {
                 theme: "outline",
                 size: "large",
                 text: "continue_with",
-                shape: "rectangular",
-                width: Math.min(340, buttonRef.current.clientWidth || 340),
+                shape: "pill",
+                width: Math.min(400, buttonRef.current.clientWidth || 400),
             });
             setError("");
         };
@@ -66,15 +66,15 @@ const GoogleAuthButton = ({ onCredential, disabled = false }) => {
     }, []);
 
     return (
-        <div className={`mt-4 ${disabled ? "pointer-events-none opacity-60" : ""}`}>
+        <div className={`mt-5 ${disabled ? "pointer-events-none opacity-60" : ""}`}>
             {GOOGLE_CLIENT_ID ? (
                 <>
-                    <div className="mb-3 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
-                        <span className="h-px flex-1 bg-slate-200" />
+                    <div className="mb-4 flex items-center gap-3 text-xs font-medium uppercase tracking-[0.16em] text-blue-200/75" aria-hidden="true">
+                        <span className="h-px flex-1 bg-blue-300/25" />
                         <span>O continúa con</span>
-                        <span className="h-px flex-1 bg-slate-200" />
+                        <span className="h-px flex-1 bg-blue-300/25" />
                     </div>
-                    <div ref={buttonRef} className="flex min-h-10 justify-center" />
+                    <div ref={buttonRef} className="flex min-h-12 w-full justify-center" />
                     {error && <p className="mt-2 text-center text-sm text-red-600" role="alert">{error}</p>}
                 </>
             ) : (
