@@ -5,6 +5,23 @@ from decimal import Decimal
 import random
 import string
 
+
+def get_referral_plan_settings(plan_name):
+    from plan.models import PlanDefinition
+
+    plan = PlanDefinition.objects.filter(name=plan_name).only(
+        'min_referrals',
+        'commission_percentage',
+    ).first()
+    if not plan:
+        return {'min_referrals': 10, 'commission_percentage': 0}
+
+    return {
+        'min_referrals': plan.min_referrals,
+        'commission_percentage': plan.commission_percentage,
+    }
+
+
 class ReferralSystem(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -48,18 +65,15 @@ class ReferralSystem(models.Model):
     @property
     def can_withdraw(self):
         """Verifica si el usuario puede retirar según su plan y número de referidos."""
-        plan_requirements = {
-            'Free': 7,
-            'Starter': 5,
-            'Pro': 3,
-            'Elite': 0,
-            'Max': 0,
-        }
-        
-        user_plan = self.user.plan_name if hasattr(self.user, 'plan_name') else 'Free'
-        min_referrals = plan_requirements.get(user_plan, 7)
-        
-        return self.referral_count >= min_referrals
+        from users.models import Transaction
+
+        plan_settings = get_referral_plan_settings(self.user.plan_name)
+        referral_count = ReferralSystem.objects.filter(referred_by=self.user).count()
+        minimum_amount = Decimal('10.00') * Transaction.CONVERSION_RATE
+        return (
+            referral_count >= plan_settings['min_referrals']
+            and self.get_pending_earnings() >= minimum_amount
+        )
 
     def get_pending_earnings(self):
         """Calcula las ganancias pendientes de pago."""
@@ -91,7 +105,7 @@ class ReferralEarning(models.Model):
         db_table = 'referrals_earnings'
 
     def __str__(self):
-        return f"{self.referral_system.user.username} - {self.amount} USDT"
+        return f"{self.referral_system.user.username} - {self.amount} Rise"
 
     @property
     def commission_percentage(self):
@@ -124,7 +138,7 @@ class ReferralWithdrawal(models.Model):
         db_table = 'referrals_withdrawals'
 
     def __str__(self):
-        return f"{self.referral_system.user.username} - {self.amount} USDT ({self.status})"
+        return f"{self.referral_system.user.username} - {self.amount} Rise ({self.status})"
 
     def approve(self):
         self.status = 'approved'

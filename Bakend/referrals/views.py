@@ -6,8 +6,15 @@ from rest_framework.pagination import PageNumberPagination
 from django.contrib.auth import get_user_model
 from django.db.models import Sum, Q
 from django.utils import timezone
+from decimal import Decimal, InvalidOperation
 from datetime import timedelta
-from .models import ReferralSystem, ReferralEarning, ReferralWithdrawal
+from users.models import Transaction
+from .models import (
+    ReferralSystem,
+    ReferralEarning,
+    ReferralWithdrawal,
+    get_referral_plan_settings,
+)
 from .serializers import (
     ReferralSystemSerializer,
     ReferralEarningSerializer,
@@ -60,16 +67,23 @@ class ReferralSystemViewSet(viewsets.ModelViewSet):
                 last_login__gte=thirty_days_ago
             ).count()
             
+            plan_settings = get_referral_plan_settings(request.user.plan_name)
+            total_referrals = ReferralSystem.objects.filter(
+                referred_by=request.user
+            ).count()
+            minimum_withdrawal_amount = Decimal('10.00') * Transaction.CONVERSION_RATE
             stats = {
                 'referral_code': referral_system.referral_code,
-                'total_referrals': referral_system.referral_count,
+                'total_referrals': total_referrals,
                 'active_referrals': active_referrals,
                 'total_earnings': total_earnings,
                 'pending_earnings': pending_earnings,
                 'paid_earnings': paid_earnings,
                 'can_withdraw': referral_system.can_withdraw,
-                'min_withdrawal_amount': 10.00,
-                'commission_rate': self.get_commission_rate(request.user.plan_name)
+                'min_withdrawal_amount': minimum_withdrawal_amount,
+                'commission_rate': plan_settings['commission_percentage'] / 100,
+                'min_referrals': plan_settings['min_referrals'],
+                'plan_name': request.user.plan_name,
             }
             
             serializer = ReferralStatsSerializer(stats)
@@ -79,17 +93,6 @@ class ReferralSystemViewSet(viewsets.ModelViewSet):
                 {'error': str(e)},
                 status=status.HTTP_400_BAD_REQUEST
             )
-
-    def get_commission_rate(self, plan_name):
-        """Obtener la tasa de comisión según el plan"""
-        commission_rates = {
-            'Free': 0.05,
-            'Starter': 0.10,
-            'Pro': 0.15,
-            'Elite': 0.20,
-            'Max': 0.25
-        }
-        return commission_rates.get(plan_name, 0.05)
 
     @action(detail=False, methods=['get'])
     def link(self, request):
@@ -151,14 +154,31 @@ class ReferralWithdrawalViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         """Solicitar retiro de ganancias por referidos."""
         try:
-            amount = request.data.get('amount')
-            if not amount:
+            amount_value = request.data.get('amount')
+            if amount_value in (None, ''):
                 return Response(
                     {'error': 'El monto es requerido'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+            try:
+                amount = Decimal(str(amount_value))
+            except (InvalidOperation, TypeError, ValueError):
+                return Response(
+                    {'error': 'El monto debe ser una cantidad válida de Rise.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            if not amount.is_finite() or amount <= 0:
+                return Response(
+                    {'error': 'El monto debe ser mayor que cero.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-            referral_system = request.user.referral_system
+            referral_system = ReferralSystem.objects.filter(user=request.user).first()
+            if not referral_system:
+                return Response(
+                    {'error': 'No existe un perfil de referidos para esta cuenta.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
             
             # Verificar requisitos
             if not referral_system.can_withdraw:
@@ -168,9 +188,10 @@ class ReferralWithdrawalViewSet(viewsets.ModelViewSet):
                 )
 
             # Verificar monto mínimo
-            if float(amount) < 10.00:
+            minimum_amount = Decimal('10.00') * Transaction.CONVERSION_RATE
+            if amount < minimum_amount:
                 return Response(
-                    {'error': 'El monto mínimo de retiro es de $10.00 USDT'},
+                    {'error': f'El monto mínimo de retiro es de {minimum_amount:.2f} Rise.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
@@ -180,7 +201,7 @@ class ReferralWithdrawalViewSet(viewsets.ModelViewSet):
                 is_paid=False
             ).aggregate(total=Sum('amount'))['total'] or 0
             
-            if float(amount) > float(pending_earnings):
+            if amount > pending_earnings:
                 return Response(
                     {'error': 'El monto excede tus ganancias disponibles'},
                     status=status.HTTP_400_BAD_REQUEST

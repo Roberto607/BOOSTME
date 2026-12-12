@@ -2,7 +2,12 @@ from decimal import Decimal
 from rest_framework import serializers
 from django.db import models
 from django.utils import timezone
-from .models import ReferralSystem, ReferralEarning, ReferralWithdrawal
+from .models import (
+    ReferralSystem,
+    ReferralEarning,
+    ReferralWithdrawal,
+    get_referral_plan_settings,
+)
 
 class ReferralSystemSerializer(serializers.ModelSerializer):
     referral_code = serializers.ReadOnlyField()
@@ -24,6 +29,9 @@ class ReferralSystemSerializer(serializers.ModelSerializer):
         ]
 
     def get_can_withdraw(self, obj):
+        if isinstance(obj, ReferralSystem):
+            return obj.can_withdraw
+
         # Defensive: support both ReferralSystem and user-like objects.
         try:
             user = None
@@ -67,19 +75,13 @@ class ReferralSystemSerializer(serializers.ModelSerializer):
 
     def get_commission_rate(self, obj):
         """Obtener la tasa de comisión según el plan del usuario"""
-        commission_rates = {
-            'Free': 0.05,
-            'Starter': 0.10,
-            'Pro': 0.15,
-            'Elite': 0.20,
-            'Max': 0.25
-        }
         user = getattr(obj, 'user', None)
         plan_name = getattr(user, 'plan_name', None)
         # Fall back to obj.plan_name if present
         if not plan_name:
             plan_name = getattr(obj, 'plan_name', 'Free')
-        return commission_rates.get(plan_name, 0.05)
+        settings = get_referral_plan_settings(plan_name)
+        return settings['commission_percentage'] / 100
 
 class ReferralEarningSerializer(serializers.ModelSerializer):
     referred_user_username = serializers.CharField(source='referred_user.username', read_only=True)
@@ -121,6 +123,8 @@ class ReferralStatsSerializer(serializers.Serializer):
     referral_code = serializers.CharField()
     total_referrals = serializers.IntegerField()
     active_referrals = serializers.IntegerField()
+    plan_name = serializers.CharField()
+    min_referrals = serializers.IntegerField()
     total_earnings = serializers.DecimalField(max_digits=12, decimal_places=2)
     pending_earnings = serializers.DecimalField(max_digits=12, decimal_places=2)
     paid_earnings = serializers.DecimalField(max_digits=12, decimal_places=2)

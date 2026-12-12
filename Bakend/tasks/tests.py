@@ -1,11 +1,13 @@
 import json
+from decimal import Decimal
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
-from users.models import UserPlan
+from users.models import Transaction, UserPlan
 from tasks.models import PixabayImageCache, PixabayVideoCache, Task
 from tasks.views import TaskViewSet, get_required_video_watch_seconds
 from plan.models import PlanDefinition
+from referrals.models import ReferralEarning, ReferralSystem
 from django.utils import timezone
 from unittest.mock import MagicMock, patch
 
@@ -36,6 +38,53 @@ class TaskFlowTests(TestCase):
         self.assertEqual(get_required_video_watch_seconds(12), 5)
         self.assertEqual(get_required_video_watch_seconds(100), 20)
         self.assertEqual(get_required_video_watch_seconds(200), 30)
+
+    def test_completed_task_credits_referral_commission_in_rise_based_on_current_plan(self):
+        PlanDefinition.objects.update_or_create(
+            name='Pro',
+            defaults={
+                'slug': 'pro',
+                'price': 16.99,
+                'is_free': False,
+                'is_active': True,
+                'min_referrals': 4,
+                'commission_percentage': 12,
+            },
+        )
+        referrer = User.objects.create_user(
+            username='referrer-pro',
+            email='referrer-pro@example.com',
+            password='testpass123',
+            plan_name='Pro',
+        )
+        referrer.user_plan.plan_name = 'Pro'
+        referrer.user_plan.is_active = True
+        referrer.user_plan.activate_plan()
+        referrer_system = ReferralSystem.objects.create(user=referrer)
+        ReferralSystem.objects.create(user=self.user, referred_by=referrer)
+        task = Task.objects.create(
+            user=self.user,
+            task_type='video',
+            boost_reward=10,
+            description='Video de prueba',
+        )
+
+        self.assertTrue(task.complete_task())
+
+        referrer.refresh_from_db()
+        referrer_system.refresh_from_db()
+        earning = ReferralEarning.objects.get(
+            referral_system=referrer_system,
+            referred_user=self.user,
+        )
+        transaction = Transaction.objects.get(user=referrer, transaction_type='reward')
+        self.assertEqual(earning.amount, Decimal('1.20'))
+        self.assertEqual(earning.commission_rate, Decimal('0.12'))
+        self.assertEqual(referrer.earned_boost, Decimal('1.20'))
+        self.assertEqual(referrer.boost_balance, Decimal('1.20'))
+        self.assertEqual(referrer_system.total_referral_earnings, Decimal('1.20'))
+        self.assertEqual(transaction.boost_amount, Decimal('1.20'))
+        self.assertEqual(transaction.usdt_amount, Decimal('0.00'))
 
     @patch('tasks.views.TaskViewSet.get_pixabay_video_tasks', return_value=[])
     @patch('tasks.views.TaskViewSet.get_youtube_video_tasks', return_value=[])

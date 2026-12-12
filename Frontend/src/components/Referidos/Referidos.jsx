@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Users, DollarSign, TrendingUp, Copy } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Users, Coins, TrendingUp, Copy } from 'lucide-react';
 import { REFERRALS_API_BASE_URL } from "../../Base";
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -12,7 +12,9 @@ const Referidos = () => {
     canWithdraw: false,
     referralLink: '',
     commissionRate: 0,
-    plan: 'free',
+    minReferrals: 0,
+    minWithdrawalAmount: 0,
+    planName: 'Free',
   });
 
   const [earnings, setEarnings] = useState([]);
@@ -28,23 +30,22 @@ const Referidos = () => {
   ======================== */
 
   const getMinReferrals = () => {
-    const required = { free: 7, starter: 5, pro: 3, elite: 0 }[referralData.plan] ?? 0;
-    return Math.max(required - referralData.referralCount, 0);
+    return Math.max(referralData.minReferrals - referralData.referralCount, 0);
   };
 
   /* =======================
      API
   ======================== */
 
-  const buildAuthHeaders = () => {
+  const buildAuthHeaders = useCallback(() => {
     const headers = {};
     if (accessToken) {
       headers.Authorization = `Bearer ${accessToken}`;
     }
     return headers;
-  };
+  }, [accessToken]);
 
-  const loadReferralData = async () => {
+  const loadReferralData = useCallback(async () => {
     try {
       const res = await fetch(`${REFERRALS_API_BASE_URL}/system/stats/`, {
         credentials: 'include',
@@ -68,16 +69,18 @@ const Referidos = () => {
           ? `${window.location.origin}/register?ref=${data.referral_code}`
           : '',
         commissionRate: data.commission_rate ?? 0,
-        plan: data.plan_name || 'free',
+        minReferrals: data.min_referrals ?? 0,
+        minWithdrawalAmount: data.min_withdrawal_amount ?? 0,
+        planName: data.plan_name || 'Free',
       });
     } catch (err) {
       setError(err.message || 'Error cargando los referidos');
     } finally {
       setLoading(false);
     }
-  };
+  }, [buildAuthHeaders]);
 
-  const loadEarnings = async () => {
+  const loadEarnings = useCallback(async () => {
     try {
       const res = await fetch(`${REFERRALS_API_BASE_URL}/earnings/`, {
         credentials: 'include',
@@ -91,9 +94,9 @@ const Referidos = () => {
     } catch (err) {
       setError(err.message || 'Error cargando ganancias');
     }
-  };
+  }, [buildAuthHeaders]);
 
-  const loadWithdrawals = async () => {
+  const loadWithdrawals = useCallback(async () => {
     try {
       const res = await fetch(`${REFERRALS_API_BASE_URL}/withdrawals/`, {
         credentials: 'include',
@@ -107,13 +110,13 @@ const Referidos = () => {
     } catch (err) {
       setError(err.message || 'Error cargando retiros');
     }
-  };
+  }, [buildAuthHeaders]);
 
-  useEffect(() => { loadReferralData(); }, []);
+  useEffect(() => { loadReferralData(); }, [loadReferralData]);
   useEffect(() => {
     if (activeTab === 'earnings') loadEarnings();
     if (activeTab === 'withdrawals') loadWithdrawals();
-  }, [activeTab]);
+  }, [activeTab, loadEarnings, loadWithdrawals]);
 
   const handleCopyReferralLink = async () => {
     if (!referralData.referralLink) return;
@@ -121,7 +124,7 @@ const Referidos = () => {
     try {
       await navigator.clipboard.writeText(referralData.referralLink);
       setCopyMessage('Enlace copiado');
-    } catch (err) {
+    } catch {
       const fallbackInput = document.createElement('textarea');
       fallbackInput.value = referralData.referralLink;
       fallbackInput.style.position = 'fixed';
@@ -154,15 +157,15 @@ const Referidos = () => {
           Sistema de Referidos
         </h1>
         <p className="text-sm sm:text-base text-gray-600">
-          Gana dinero invitando amigos a RiseMe
+          Gana Rise cuando tus referidos completan tareas
         </p>
       </div>
 
       {/* STATS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
         <StatCard icon={Users} label="Referidos" value={referralData.referralCount} />
-        <StatCard icon={DollarSign} label="Ganancias" value={`${referralData.totalReferralEarnings} USDT`} />
-        <StatCard icon={TrendingUp} label="Pendiente" value={`${referralData.pendingEarnings} USDT`} />
+        <StatCard icon={Coins} label="Ganancias" value={`${Number(referralData.totalReferralEarnings).toFixed(2)} Rise`} />
+        <StatCard icon={TrendingUp} label="Pendiente" value={`${Number(referralData.pendingEarnings).toFixed(2)} Rise`} />
       </div>
 
       {/* LINK */}
@@ -195,7 +198,9 @@ const Referidos = () => {
         <p className="text-lg sm:text-xl font-bold text-gray-800">
           {referralData.canWithdraw
             ? 'Disponible ahora'
-            : `Necesitas ${getMinReferrals()} referidos más`}
+            : getMinReferrals() > 0
+              ? `Necesitas ${getMinReferrals()} referidos más`
+              : `Necesitas ${Number(referralData.minWithdrawalAmount).toFixed(2)} Rise para retirar`}
         </p>
       </div>
 
@@ -219,10 +224,14 @@ const Referidos = () => {
       <div className="bg-white rounded-xl shadow p-3 sm:p-4 max-h-[60vh] overflow-y-auto">
         {activeTab === 'overview' && (
           <ul className="text-sm text-gray-600 space-y-2">
-            <li>Free: 7 referidos</li>
-            <li>Starter: 5 referidos</li>
-            <li>Pro: 3 referidos</li>
-            <li>Elite: sin mínimo</li>
+            <li>Plan actual: <strong>{referralData.planName}</strong></li>
+            <li>
+              Comisión: <strong>{Number(referralData.commissionRate * 100).toFixed(0)}%</strong> de las recompensas Rise que generen tus referidos al completar tareas.
+            </li>
+            <li>
+              Tu plan requiere <strong>{referralData.minReferrals}</strong> referidos para cumplir el requisito de retiro.
+            </li>
+            <li>Las ganancias por referidos se acreditan en Rise, la moneda interna de RiseMe.</li>
           </ul>
         )}
 
@@ -231,7 +240,7 @@ const Referidos = () => {
             <Row
               key={e.id}
               left={`${e.referred_user_username} · ${new Date(e.created_at).toLocaleDateString()}`}
-              right={`+${e.amount} USDT`}
+              right={`+${Number(e.amount).toFixed(2)} Rise`}
             />
           ))}
 
@@ -240,7 +249,7 @@ const Referidos = () => {
             <Row
               key={w.id}
               left={`${new Date(w.created_at).toLocaleDateString()}`}
-              right={`${w.amount} USDT · ${w.status}`}
+              right={`${Number(w.amount).toFixed(2)} Rise · ${w.status}`}
             />
           ))}
       </div>
@@ -252,14 +261,14 @@ const Referidos = () => {
    COMPONENTS
 ======================= */
 
-const StatCard = ({ icon: Icon, label, value }) => (
-  <div className="bg-white rounded-xl shadow p-4 flex items-center gap-3">
-    <Icon className="text-blue-600 w-6 h-6 sm:w-7 sm:h-7" />
-    <div>
-      <p className="text-xs sm:text-sm text-gray-500">{label}</p>
-      <p className="text-lg sm:text-xl font-bold text-gray-800">{value}</p>
+const StatCard = ({ icon, label, value }) => (
+    <div className="bg-white rounded-xl shadow p-4 flex items-center gap-3">
+      {React.createElement(icon, { className: 'text-blue-600 w-6 h-6 sm:w-7 sm:h-7' })}
+      <div>
+        <p className="text-xs sm:text-sm text-gray-500">{label}</p>
+        <p className="text-lg sm:text-xl font-bold text-gray-800">{value}</p>
+      </div>
     </div>
-  </div>
 );
 
 const Row = ({ left, right }) => (

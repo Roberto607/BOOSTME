@@ -142,41 +142,38 @@ class Task(models.Model):
             task_completion.save()
         
         # Procesar ganancias por referido
-        if hasattr(user, 'referral_system_related') and user.referral_system_related.referred_by:
-            from referrals.models import ReferralEarning
+        from referrals.models import ReferralEarning, ReferralSystem, get_referral_plan_settings
+        referral_record = ReferralSystem.objects.filter(user=user).select_related('referred_by').first()
+        if referral_record and referral_record.referred_by_id:
             from users.models import Transaction
-            
-            referrer = user.referral_system_related.referred_by
-            commission_rates = {
-                'Free': 0.05,
-                'Starter': 0.10,
-                'Pro': 0.15,
-                'Elite': 0.20,
-                'Max': 0.25
-            }
-            
-            commission_rate = commission_rates.get(referrer.plan_name, 0.05)
-            referral_earning = float(self.boost_reward) * commission_rate
-            
-            # Crear registro de ganancia por referido
-            ReferralEarning.objects.create(
-                referral_system=referrer.referral_system_related,
-                referred_user=user,
-                amount=referral_earning,
-                commission_rate=commission_rate
-            )
-            
-            # Actualizar total de ganancias del referidor
-            referrer.referral_system_related.total_referral_earnings += referral_earning
-            referrer.referral_system_related.save()
-            
-            # Crear transacción para el referidor
-            Transaction.objects.create(
-                user=referrer,
-                transaction_type='referral',
-                usdt_amount=referral_earning / float(Transaction.CONVERSION_RATE),
-                status='completed'
-            )
+            referrer = referral_record.referred_by
+            referrer_system, _ = ReferralSystem.objects.get_or_create(user=referrer)
+            plan_settings = get_referral_plan_settings(referrer.plan_name)
+            commission_rate = Decimal(plan_settings['commission_percentage']) / Decimal('100')
+            referral_earning = (self.boost_reward * commission_rate).quantize(Decimal('0.01'))
+
+            if referral_earning > 0:
+                ReferralEarning.objects.create(
+                    referral_system=referrer_system,
+                    referred_user=user,
+                    amount=referral_earning,
+                    commission_rate=commission_rate,
+                )
+
+                referrer_system.total_referral_earnings += referral_earning
+                referrer_system.save(update_fields=['total_referral_earnings', 'updated_at'])
+
+                referrer.earned_boost += referral_earning
+                referrer.boost_balance += referral_earning
+                referrer.save(update_fields=['earned_boost', 'boost_balance'])
+
+                Transaction.objects.create(
+                    user=referrer,
+                    transaction_type='reward',
+                    boost_amount=referral_earning,
+                    status='completed',
+                    description=f'Comisión Rise por tarea completada de {user.username}.',
+                )
         
         user.save()
         self.save()

@@ -1484,7 +1484,7 @@ class WithdrawView(APIView):
                     'code': 'minimum_earned_balance'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            from referrals.models import ReferralSystem
+            from referrals.models import ReferralSystem, get_referral_plan_settings
             last_withdrawal = Transaction.objects.filter(
                 user=user,
                 transaction_type='withdrawal',
@@ -1494,11 +1494,12 @@ class WithdrawView(APIView):
             if last_withdrawal:
                 referral_query = referral_query.filter(created_at__gt=last_withdrawal.created_at)
             new_referrals = referral_query.count()
-            if new_referrals < 10:
+            required_referrals = get_referral_plan_settings(user.plan_name)['min_referrals']
+            if new_referrals < required_referrals:
                 return Response({
-                    'error': f'Necesitas 10 referidos nuevos desde tu último retiro. Tienes {new_referrals}.',
+                    'error': f'Necesitas {required_referrals} referidos nuevos desde tu último retiro. Tienes {new_referrals}.',
                     'code': 'insufficient_new_referrals',
-                    'required_referrals': 10,
+                    'required_referrals': required_referrals,
                     'available_referrals': new_referrals
                 }, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1510,7 +1511,7 @@ class WithdrawView(APIView):
 
             if boost_amount > user.earned_boost:
                 return Response({
-                    'error': 'Solo puedes retirar Rise ganado por tareas',
+                    'error': 'Solo puedes retirar Rise ganado dentro de RiseMe.',
                     'code': 'insufficient_earned_boost'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
