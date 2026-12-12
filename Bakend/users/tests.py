@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
+from tronpy import Tron
 from rest_framework.test import APIRequestFactory, APIClient, force_authenticate
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ from users.plan_payments import (
     TRANSFER_TOPIC,
     _activate_paid_plan,
     _log_matches_invoice,
+    check_plan_payment,
     submit_plan_payment_transaction,
 )
 from plan.models import PlanDefinition
@@ -507,6 +509,10 @@ class PlanPaymentInvoiceTests(TestCase):
         )
         self.client = APIClient()
         self.client.force_authenticate(self.user)
+        self.tron_client = Tron()
+        self.token_address = self.tron_client.to_base58check_address('41' + ('2' * 40))
+        self.recipient_address = self.tron_client.to_base58check_address('41' + ('3' * 40))
+        self.payer_address = self.tron_client.to_base58check_address('41' + ('4' * 40))
         self.plan = PlanDefinition.objects.filter(name='Starter').first()
         if self.plan:
             self.plan.price = 7
@@ -525,14 +531,14 @@ class PlanPaymentInvoiceTests(TestCase):
     def test_deposit_invoice_does_not_require_wallet_verification(self):
         self.user.is_wallet_verified = False
         self.user.save(update_fields=['is_wallet_verified'])
-        web3_client = SimpleNamespace(eth=SimpleNamespace(block_number=12345))
+        tron_client = SimpleNamespace(get_latest_block_number=lambda: 12345)
         with (
             patch(
-                'users.views.get_bsc_payment_client',
+                'users.views.get_tron_payment_client',
                 return_value=(
-                    web3_client,
-                    '0x' + ('2' * 40),
-                    '0x' + ('3' * 40),
+                    tron_client,
+                    self.token_address,
+                    self.recipient_address,
                 ),
             ),
         ):
@@ -549,8 +555,9 @@ class PlanPaymentInvoiceTests(TestCase):
         invoice = PlanPaymentInvoice.objects.get(pk=response.data['id'])
         self.assertEqual(invoice.usdt_amount, self.plan.price)
         self.assertEqual(invoice.payer_address, '')
-        self.assertEqual(invoice.recipient_address, '0x' + ('3' * 40))
+        self.assertEqual(invoice.recipient_address, self.recipient_address)
         self.assertEqual(invoice.last_scanned_block, 12345)
+        self.assertEqual(response.data['network'], 'tron')
 
     def test_deposit_invoice_requires_screenshot_before_hash_verification(self):
         invoice = PlanPaymentInvoice.objects.create(
@@ -558,7 +565,7 @@ class PlanPaymentInvoiceTests(TestCase):
             plan_name='Starter',
             usdt_amount=7,
             payer_address='',
-            recipient_address='0x' + ('3' * 40),
+            recipient_address=self.recipient_address,
             start_block=1,
             last_scanned_block=1,
         )
@@ -567,7 +574,7 @@ class PlanPaymentInvoiceTests(TestCase):
             InvalidPaymentTransaction,
             'Adjunta la captura del comprobante antes de verificar el pago.',
         ):
-            submit_plan_payment_transaction(invoice, '0x' + ('b' * 64))
+            submit_plan_payment_transaction(invoice, 'b' * 64)
 
     def test_transaction_hash_verifies_sender_and_activates_without_wallet_preverification(self):
         self.user.is_wallet_verified = False
@@ -577,48 +584,49 @@ class PlanPaymentInvoiceTests(TestCase):
             plan_name='Starter',
             usdt_amount=7,
             payer_address='',
-            recipient_address='0x' + ('3' * 40),
+            recipient_address=self.recipient_address,
             start_block=1,
             last_scanned_block=1,
         )
         invoice.payment_screenshot.name = 'plan_payment_receipts/payment-proof.png'
         invoice.save(update_fields=['payment_screenshot'])
-        payer_address = '0x' + ('4' * 40)
 
         def address_topic(address):
-            return bytes.fromhex(address[2:].rjust(64, '0'))
+            return bytes.fromhex(
+                self.tron_client.to_hex_address(address)[-40:].rjust(64, '0')
+            )
 
-        token_address = '0x' + ('2' * 40)
         transfer_log = {
-            'address': token_address,
+            'address': self.tron_client.to_hex_address(self.token_address),
             'topics': [
-                bytes.fromhex(TRANSFER_TOPIC[2:]),
-                address_topic(payer_address),
+                bytes.fromhex(TRANSFER_TOPIC),
+                address_topic(self.payer_address),
                 address_topic(invoice.recipient_address),
             ],
-            'data': (7 * 10**18).to_bytes(32, 'big'),
+            'data': (7 * 10**6).to_bytes(32, 'big'),
         }
-        receipt = SimpleNamespace(
-            status=1,
-            blockNumber=100,
-            logs=[transfer_log],
+        receipt = {
+            'receipt': {'result': 'SUCCESS'},
+            'result': 'SUCCESS',
+            'blockNumber': 100,
+            'log': [transfer_log],
+        }
+        tron_client = SimpleNamespace(
+            get_latest_block_number=lambda: 120,
+            get_transaction_info=lambda _tx_hash: receipt,
+            to_hex_address=self.tron_client.to_hex_address,
+            to_base58check_address=self.tron_client.to_base58check_address,
         )
-        web3_client = SimpleNamespace(
-            eth=SimpleNamespace(
-                block_number=120,
-                get_transaction_receipt=lambda _tx_hash: receipt,
-            )
-        )
-        transaction_hash = '0x' + ('b' * 64)
+        transaction_hash = 'b' * 64
 
         with patch(
-            'users.plan_payments.get_bsc_payment_client',
-            return_value=(web3_client, token_address, invoice.recipient_address),
+            'users.plan_payments.get_tron_payment_client',
+            return_value=(tron_client, self.token_address, invoice.recipient_address),
         ):
             confirmed_invoice = submit_plan_payment_transaction(invoice, transaction_hash)
 
         self.assertEqual(confirmed_invoice.status, 'confirmed')
-        self.assertEqual(confirmed_invoice.payer_address.lower(), payer_address.lower())
+        self.assertEqual(confirmed_invoice.payer_address, self.payer_address)
         self.assertEqual(
             UserPlan.objects.get(user=self.user).plan_name,
             'Starter',
@@ -628,35 +636,93 @@ class PlanPaymentInvoiceTests(TestCase):
                 user=self.user,
                 tx_hash=transaction_hash,
                 status='completed',
+                blockchain_network='tron',
             ).exists()
         )
 
     def test_transfer_log_must_match_wallets_and_exact_usdt_amount(self):
+        tron_client = self.tron_client
         invoice = PlanPaymentInvoice(
-            payer_address='0x' + ('1' * 40),
-            recipient_address='0x' + ('3' * 40),
+            payer_address=self.payer_address,
+            recipient_address=self.recipient_address,
             usdt_amount='7.00',
         )
 
         def address_topic(address):
-            return bytes.fromhex(address[2:].rjust(64, '0'))
+            return bytes.fromhex(tron_client.to_hex_address(address)[-40:].rjust(64, '0'))
 
         log = {
-            'address': '0x' + ('2' * 40),
+            'address': tron_client.to_hex_address(self.token_address),
             'topics': [
-                bytes.fromhex(TRANSFER_TOPIC[2:]),
+                bytes.fromhex(TRANSFER_TOPIC),
                 address_topic(invoice.payer_address),
                 address_topic(invoice.recipient_address),
             ],
-            'data': (7 * 10**18).to_bytes(32, 'big'),
+            'data': (7 * 10**6).to_bytes(32, 'big'),
         }
 
-        self.assertTrue(_log_matches_invoice(log, invoice, log['address']))
-        log['data'] = (6 * 10**18).to_bytes(32, 'big')
-        self.assertFalse(_log_matches_invoice(log, invoice, log['address']))
+        self.assertTrue(_log_matches_invoice(log, invoice, self.token_address, tron_client))
+        log['data'] = (6 * 10**6).to_bytes(32, 'big')
+        self.assertFalse(_log_matches_invoice(log, invoice, self.token_address, tron_client))
         invoice.payer_address = ''
-        log['data'] = (7 * 10**18).to_bytes(32, 'big')
-        self.assertTrue(_log_matches_invoice(log, invoice, log['address']))
+        log['data'] = (7 * 10**6).to_bytes(32, 'big')
+        self.assertTrue(_log_matches_invoice(log, invoice, self.token_address, tron_client))
+
+    def test_payment_stays_pending_until_minimum_tron_confirmations(self):
+        invoice = PlanPaymentInvoice.objects.create(
+            user=self.user,
+            plan_name='Starter',
+            usdt_amount=7,
+            payer_address='',
+            recipient_address=self.recipient_address,
+            start_block=1,
+            last_scanned_block=1,
+            submitted_tx_hash='c' * 64,
+        )
+        invoice.payment_screenshot.name = 'plan_payment_receipts/payment-proof.png'
+        invoice.save(update_fields=['payment_screenshot'])
+        payer_topic = bytes.fromhex(
+            self.tron_client.to_hex_address(self.payer_address)[-40:].rjust(64, '0')
+        )
+        recipient_topic = bytes.fromhex(
+            self.tron_client.to_hex_address(self.recipient_address)[-40:].rjust(64, '0')
+        )
+        receipt = {
+            'receipt': {'result': 'SUCCESS'},
+            'blockNumber': 100,
+            'log': [{
+                'address': self.tron_client.to_hex_address(self.token_address),
+                'topics': [bytes.fromhex(TRANSFER_TOPIC), payer_topic, recipient_topic],
+                'data': (7 * 10**6).to_bytes(32, 'big'),
+            }],
+        }
+        tron_client = SimpleNamespace(
+            get_latest_block_number=lambda: 110,
+            get_transaction_info=lambda _tx_hash: receipt,
+            to_hex_address=self.tron_client.to_hex_address,
+            to_base58check_address=self.tron_client.to_base58check_address,
+        )
+
+        with patch(
+            'users.plan_payments.get_tron_payment_client',
+            return_value=(tron_client, self.token_address, self.recipient_address),
+        ):
+            updated_invoice = check_plan_payment(invoice)
+
+        self.assertEqual(updated_invoice.status, 'pending')
+        self.assertFalse(Transaction.objects.filter(tx_hash=invoice.submitted_tx_hash).exists())
+        self.assertEqual(UserPlan.objects.get(user=self.user).plan_name, 'Free')
+
+        invoice.start_block = 100
+        invoice.save(update_fields=['start_block'])
+        with patch(
+            'users.plan_payments.get_tron_payment_client',
+            return_value=(tron_client, self.token_address, self.recipient_address),
+        ), self.assertRaisesMessage(
+            InvalidPaymentTransaction,
+            'La transacción ocurrió antes de crear esta factura.',
+        ):
+            check_plan_payment(invoice)
 
     def test_confirmed_transaction_cannot_be_reused_by_another_invoice(self):
         second_user = self.User.objects.create_user(
@@ -664,13 +730,13 @@ class PlanPaymentInvoiceTests(TestCase):
             email='plan-payment-user-2@example.com',
             password='Password123!',
         )
-        shared_hash = '0x' + ('a' * 64)
+        shared_hash = 'a' * 64
         invoice_one = PlanPaymentInvoice.objects.create(
             user=self.user,
             plan_name='Starter',
             usdt_amount=7,
-            payer_address=self.user.wallet_address,
-            recipient_address='0x' + ('3' * 40),
+            payer_address=self.payer_address,
+            recipient_address=self.recipient_address,
             start_block=1,
             last_scanned_block=1,
         )
@@ -678,16 +744,16 @@ class PlanPaymentInvoiceTests(TestCase):
             user=second_user,
             plan_name='Starter',
             usdt_amount=7,
-            payer_address='0x' + ('4' * 40),
-            recipient_address='0x' + ('3' * 40),
+            payer_address=self.payer_address,
+            recipient_address=self.recipient_address,
             start_block=1,
             last_scanned_block=1,
         )
 
-        _activate_paid_plan(invoice_one, shared_hash)
+        _activate_paid_plan(invoice_one, shared_hash, self.payer_address)
 
         with self.assertRaises(InvalidPaymentTransaction):
-            _activate_paid_plan(invoice_two, shared_hash)
+            _activate_paid_plan(invoice_two, shared_hash, self.payer_address)
 
         invoice_two.refresh_from_db()
         self.assertEqual(invoice_two.status, 'pending')
@@ -698,8 +764,8 @@ class PlanPaymentInvoiceTests(TestCase):
             user=self.user,
             plan_name='Starter',
             usdt_amount=7,
-            payer_address=self.user.wallet_address,
-            recipient_address='0x' + ('3' * 40),
+            payer_address=self.payer_address,
+            recipient_address=self.recipient_address,
             start_block=1,
             last_scanned_block=1,
         )

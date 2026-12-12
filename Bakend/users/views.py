@@ -59,7 +59,7 @@ from .plan_payments import (
     InvalidPaymentTransaction,
     PaymentConfigurationError,
     check_plan_payment,
-    get_bsc_payment_client,
+    get_tron_payment_client,
     normalize_wallet_address,
     submit_plan_payment_transaction,
 )
@@ -1136,9 +1136,9 @@ def _serialize_plan_payment_invoice(invoice, request):
         'id': str(invoice.pk),
         'plan_name': invoice.plan_name,
         'usdt_amount': str(invoice.usdt_amount),
-        'network': 'bsc',
-        'token_address': settings.BSC_USDT_CONTRACT_ADDRESS,
-        'token_decimals': settings.BSC_USDT_DECIMALS,
+        'network': 'tron',
+        'token_address': settings.TRON_USDT_CONTRACT_ADDRESS,
+        'token_decimals': settings.TRON_USDT_DECIMALS,
         'recipient_address': invoice.recipient_address,
         'payer_address': invoice.payer_address,
         'status': invoice.status,
@@ -1148,7 +1148,7 @@ def _serialize_plan_payment_invoice(invoice, request):
         'message': (
             'Pago confirmado. Activando tu plan.'
             if invoice.status == 'confirmed'
-            else 'Esperando el depósito y sus confirmaciones en BSC.'
+            else 'Esperando el depósito y sus confirmaciones en TRON.'
         ),
     }
     if invoice.status == 'confirmed':
@@ -1195,7 +1195,8 @@ class PlanPaymentInvoiceView(APIView):
         if (
             payment_method == 'wallet'
             and request.user.is_wallet_verified
-            and (request.user.wallet_address or '').lower() != payer_address.lower()
+            and request.user.wallet_network == 'tron'
+            and (request.user.wallet_address or '') != payer_address
         ):
             return Response(
                 {
@@ -1206,18 +1207,18 @@ class PlanPaymentInvoiceView(APIView):
             )
 
         try:
-            web3, _token_address, recipient_address = get_bsc_payment_client()
-            start_block = web3.eth.block_number
+            tron_client, _token_address, recipient_address = get_tron_payment_client()
+            start_block = tron_client.get_latest_block_number()
         except PaymentConfigurationError as error:
             return Response(
                 {'error': str(error), 'code': 'payment_verification_unavailable'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         except Exception as error:
-            logger.warning('Could not create BSC payment invoice (%s).', type(error).__name__)
+            logger.warning('Could not create TRON payment invoice (%s).', type(error).__name__)
             return Response(
                 {
-                    'error': 'No se pudo preparar el pago en BSC. Inténtalo más tarde.',
+                    'error': 'No se pudo preparar el pago en TRON. Inténtalo más tarde.',
                     'code': 'payment_invoice_unavailable',
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -3,7 +3,6 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { API_BASE_URL, PLANS_API_BASE_URL } from "../../Base";
 import { Wallet, Star, Check, ArrowRight, Mail, Loader2, AlertCircle } from "lucide-react";
-import Web3 from "web3";
 
 const buildPlansUrl = () => `${PLANS_API_BASE_URL}/plans/`;
 
@@ -41,7 +40,7 @@ const Plans = () => {
   const [showPlans, setShowPlans] = useState(false);
   const [showVerification, setShowVerification] = useState(false);
   const [walletConnected, setWalletConnected] = useState(false);
-  const [web3, setWeb3] = useState(null);
+  const [tronWeb, setTronWeb] = useState(null);
   const [account, setAccount] = useState(null);
   const [plans, setPlans] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState(
@@ -154,24 +153,25 @@ const Plans = () => {
   ======================== */
   const connectWallet = async () => {
     try {
-      if (!window.trustwallet) {
-        setError("Abre esta página en el navegador de Trust Wallet o usa la opción de transferencia.");
+      const tronLink = window.tronLink;
+      if (!tronLink && !window.tronWeb) {
+        setError("Instala TronLink para pagar desde la computadora o usa la dirección de depósito.");
         return;
       }
-      await window.trustwallet.request({ method: "eth_requestAccounts" });
-      const web3Instance = new Web3(window.trustwallet);
-      const chainId = Number(await web3Instance.eth.getChainId());
-      if (chainId !== 56) {
-        setError("Cambia la red de Trust Wallet a BNB Smart Chain (BSC) y vuelve a conectar.");
-        return;
+      if (tronLink?.request) {
+        await tronLink.request({ method: "tron_requestAccounts" });
       }
-      const accounts = await web3Instance.eth.getAccounts();
-      setWeb3(web3Instance);
-      setAccount(accounts[0]);
+      const tronWebInstance = window.tronWeb || tronLink?.tronWeb;
+      const walletAddress = tronWebInstance?.defaultAddress?.base58;
+      if (!tronWebInstance || !walletAddress) {
+        throw new Error("No se pudo obtener la dirección de TronLink.");
+      }
+      setTronWeb(tronWebInstance);
+      setAccount(walletAddress);
       setWalletConnected(true);
-      setMessage("Wallet conectada exitosamente");
-    } catch {
-      setError("Error al conectar la wallet");
+      setMessage("TronLink conectada en TRON.");
+    } catch (connectionError) {
+      setError(connectionError.message || "No se pudo conectar TronLink.");
     }
   };
 
@@ -180,40 +180,25 @@ const Plans = () => {
   ======================== */
   const transferUSDT = async (amount, recipientAddress, tokenAddress, tokenDecimals) => {
     try {
-      const contract = new web3.eth.Contract(
-        [
-          {
-            constant: false,
-            inputs: [
-              { name: "_to", type: "address" },
-              { name: "_value", type: "uint256" },
-            ],
-            name: "transfer",
-            outputs: [{ name: "", type: "bool" }],
-            type: "function",
-          },
-        ],
-        tokenAddress
-      );
-
       const [whole, fraction = ""] = String(amount).split(".");
       if (!/^\d+$/.test(whole) || !/^\d*$/.test(fraction) || fraction.length > tokenDecimals) {
         throw new Error("El importe del plan no se puede representar con los decimales del token.");
       }
-      const amountWei = (
+      const amountUnits = (
         BigInt(whole) * (10n ** BigInt(tokenDecimals))
         + BigInt(fraction.padEnd(tokenDecimals, "0") || "0")
       ).toString();
-      const result = await contract.methods
-        .transfer(recipientAddress, amountWei)
-        .send({ from: account });
-
-      if (!result.status || !result.transactionHash) {
-        throw new Error("La wallet no confirmó el envío.");
+      const contract = await tronWeb.contract().at(tokenAddress);
+      const result = await contract.transfer(recipientAddress, amountUnits).send({ from: account });
+      const hash = typeof result === "string"
+        ? result
+        : result?.txid || result?.txID || result?.transaction?.txID;
+      if (!hash) {
+        throw new Error("TronLink no devolvió el hash de la transacción.");
       }
-      return result.transactionHash;
-    } catch {
-      setError("No se pudo completar el envío en BSC. Revisa la red y el saldo de USDT y vuelve a intentarlo.");
+      return hash;
+    } catch (transferError) {
+      setError(transferError.message || "No se pudo enviar USDT por TRON. Revisa la red, el saldo y los TRX para la comisión.");
       return null;
     }
   };
@@ -404,8 +389,8 @@ const Plans = () => {
         return;
       }
 
-      if (!walletConnected || !account || !web3) {
-        throw new Error("Conecta Trust Wallet en la red BNB Smart Chain (BSC).");
+      if (!walletConnected || !account || !tronWeb) {
+        throw new Error("Conecta TronLink en la red TRON Mainnet.");
       }
 
       let activeInvoice = invoice;
@@ -461,7 +446,7 @@ const Plans = () => {
         throw new Error(data?.error || "No se pudo subir la captura.");
       }
       setInvoice(data);
-      setMessage("Captura enviada. El pago se activará cuando el backend confirme la transacción en BSC.");
+      setMessage("Captura enviada. El pago se activará cuando el backend confirme la transacción en TRON.");
     } catch (uploadError) {
       setError(uploadError.message || "No se pudo subir la captura.");
     } finally {
@@ -672,7 +657,7 @@ const Plans = () => {
                   onClick={connectWallet}
                   className="w-full rounded-lg border border-sky-200 bg-sky-50 py-3 font-semibold text-sky-800 transition hover:bg-sky-100"
                 >
-                  Conectar Trust Wallet (BSC)
+                  Conectar TronLink (TRON)
                 </button>
               )}
             </div>
@@ -686,8 +671,8 @@ const Plans = () => {
 
           {invoice && (
             <div className="mb-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">
-              <p><strong>Red:</strong> BNB Smart Chain (BSC)</p>
-              <p className="break-all"><strong>Token:</strong> USDT (BEP-20) {invoice.token_address}</p>
+              <p><strong>Red:</strong> TRON Mainnet</p>
+              <p className="break-all"><strong>Token:</strong> USDT (TRC-20) {invoice.token_address}</p>
               <p><strong>Importe exacto:</strong> {invoice.usdt_amount} USDT</p>
               <p className="break-all"><strong>Dirección para depositar:</strong> {invoice.recipient_address}</p>
               {invoice.payer_address && (
@@ -696,8 +681,8 @@ const Plans = () => {
               {paymentMethod === "deposit" && (
                 <div className="space-y-1 rounded-lg bg-white/80 p-3">
                   <p className="font-semibold">Pasos para pagar</p>
-                  <p>1. Abre tu cartera. Recomendamos Trust Wallet y la red BNB Smart Chain (BSC).</p>
-                  <p>2. Envía exactamente {invoice.usdt_amount} USDT (BEP-20) a la dirección indicada.</p>
+                  <p>1. Abre TronLink y selecciona la red TRON Mainnet. Puedes usar otra cartera compatible con TRC-20.</p>
+                  <p>2. Envía exactamente {invoice.usdt_amount} USDT (TRC-20) a la dirección indicada. Necesitarás TRX para la comisión de red.</p>
                   <p>3. Después del envío, adjunta la captura y pega el hash de la transacción para verificar el pago.</p>
                 </div>
               )}
@@ -705,7 +690,7 @@ const Plans = () => {
                 Estado: {invoice.status === "confirmed"
                   ? "Pago confirmado y plan activado"
                   : invoice.tx_hash
-                    ? "Transacción recibida; esperando confirmaciones en BSC"
+                    ? "Transacción recibida; esperando confirmaciones en TRON"
                     : "Pago pendiente; sigue los pasos indicados"}
               </p>
               {invoice.tx_hash && (
@@ -742,7 +727,7 @@ const Plans = () => {
                         id="plan-payment-tx"
                         value={transactionHash}
                         onChange={(event) => setTransactionHash(event.target.value)}
-                        placeholder="0x..."
+                        placeholder="Hash TRON de 64 caracteres"
                         className="w-full rounded-lg border border-slate-300 px-3 py-2"
                       />
                       <button
@@ -751,20 +736,20 @@ const Plans = () => {
                         disabled={isLoading || !transactionHash.trim()}
                         className="w-full rounded-lg border border-blue-300 bg-white py-2 font-semibold text-blue-800 disabled:opacity-60"
                       >
-                        Verificar pago en BSC
+                        Verificar pago en TRON
                       </button>
                     </div>
                   )}
                   <p className="text-xs text-slate-600">
-                    El backend verifica el hash, el token, el importe, la dirección de destino y las confirmaciones de BSC. La captura queda como comprobante en el administrador.
+                    El backend verifica en TRON el hash, USDT TRC-20, el importe, el destino y las confirmaciones. La captura queda como comprobante en el administrador.
                   </p>
                 </div>
               )}
               {paymentMethod === "wallet" && invoice.status !== "confirmed" && !invoice.tx_hash && (
-                <p>Completa el envío desde Trust Wallet; la pantalla comprobará la confirmación automáticamente.</p>
+                <p>Completa el envío desde TronLink; la pantalla comprobará la confirmación automáticamente.</p>
               )}
               <p className="text-xs text-slate-600">
-                Se requieren {invoice.confirmations_required} confirmaciones en BSC.
+                Se requieren {invoice.confirmations_required} confirmaciones en TRON.
               </p>
             </div>
           )}

@@ -459,9 +459,14 @@ PLAN_PAYMENT_ADDRESS = os.getenv('PLAN_PAYMENT_ADDRESS', '').strip() or (
 )
 PLAN_PAYMENT_CONFIRMATIONS = int(os.getenv('PLAN_PAYMENT_CONFIRMATIONS', '15'))
 
-TRON_RPC_URL = os.getenv('TRON_RPC_URL', '')
-TRON_API_KEY = os.getenv('TRON_API_KEY', '')
-TRON_USDT_CONTRACT_ADDRESS = os.getenv('TRON_USDT_CONTRACT_ADDRESS', '')
+TRON_RPC_URL = os.getenv('TRON_RPC_URL', '').strip()
+TRON_API_KEY = os.getenv('TRON_API_KEY', '').strip()
+TRON_PLAN_PAYMENT_ADDRESS = os.getenv('TRON_PLAN_PAYMENT_ADDRESS', '').strip() or (
+    'TQmiS2U5Xm7CkqzX3yiY7FTPyt51Q6fxMQ'
+)
+TRON_USDT_CONTRACT_ADDRESS = os.getenv('TRON_USDT_CONTRACT_ADDRESS', '').strip() or (
+    'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj'
+)
 TRON_USDT_DECIMALS = int(os.getenv('TRON_USDT_DECIMALS', '6'))
 
 # -----------------------------
