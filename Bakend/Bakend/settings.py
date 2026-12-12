@@ -214,7 +214,7 @@ SESSION_COOKIE_AGE = 3600
 # JWT
 # -----------------------------
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(hours=12),
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=30),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
@@ -468,6 +468,7 @@ TRON_USDT_CONTRACT_ADDRESS = os.getenv('TRON_USDT_CONTRACT_ADDRESS', '').strip()
     'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj'
 )
 TRON_USDT_DECIMALS = int(os.getenv('TRON_USDT_DECIMALS', '6'))
+GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID', '').strip()
 
 # -----------------------------
 # Passwords

@@ -247,6 +247,115 @@ class LoginViewTests(TestCase):
         self.assertIn('access', response.data)
         self.assertIn('refresh', response.data)
         self.assertEqual(response.data['user']['email'], user.email)
+        self.assertEqual(response.cookies['access']['max-age'], 60 * 60)
+        self.assertEqual(response.cookies['refresh']['max-age'], 30 * 24 * 60 * 60)
+
+
+class GoogleAuthViewTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.claims = {
+            'sub': 'google-subject-123',
+            'email': 'google.user@example.com',
+            'email_verified': True,
+            'given_name': 'Google',
+            'family_name': 'User',
+        }
+
+    @override_settings(GOOGLE_OAUTH_CLIENT_ID='')
+    def test_google_auth_returns_service_unavailable_without_client_id(self):
+        response = self.client.post('/api/users/google-auth/', {
+            'credential': 'valid-google-token',
+            'intent': 'login',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data['code'], 'google_auth_not_configured')
+
+    @override_settings(GOOGLE_OAUTH_CLIENT_ID='test-client-id')
+    @patch('users.views.id_token.verify_oauth2_token')
+    def test_google_registration_requires_terms_acceptance(self, verify_token):
+        verify_token.return_value = self.claims
+
+        response = self.client.post('/api/users/google-auth/', {
+            'credential': 'valid-google-token',
+            'intent': 'register',
+            'accepted_terms': False,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['code'], 'terms_not_accepted')
+        self.assertFalse(get_user_model().objects.filter(email=self.claims['email']).exists())
+
+    @override_settings(GOOGLE_OAUTH_CLIENT_ID='test-client-id')
+    @patch('users.views.id_token.verify_oauth2_token')
+    def test_google_registration_creates_verified_account_and_session(self, verify_token):
+        verify_token.return_value = self.claims
+
+        response = self.client.post('/api/users/google-auth/', {
+            'credential': 'valid-google-token',
+            'intent': 'register',
+            'accepted_terms': True,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['created'])
+        self.assertIn('access', response.data)
+        self.assertEqual(response.cookies['access']['httponly'], True)
+        self.assertEqual(response.cookies['refresh']['httponly'], True)
+        user = get_user_model().objects.get(email=self.claims['email'])
+        self.assertTrue(user.is_email_verified)
+        self.assertIsNotNone(user.terms_accepted_at)
+        self.assertFalse(user.has_usable_password())
+
+    @override_settings(GOOGLE_OAUTH_CLIENT_ID='test-client-id')
+    @patch('users.views.id_token.verify_oauth2_token')
+    def test_google_login_uses_existing_verified_email_account(self, verify_token):
+        verify_token.return_value = self.claims
+        user = get_user_model().objects.create_user(
+            username='existing-google-user',
+            email=self.claims['email'],
+            password='Password123!',
+            is_active=True,
+            is_email_verified=False,
+        )
+
+        response = self.client.post('/api/users/google-auth/', {
+            'credential': 'valid-google-token',
+            'intent': 'login',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['created'])
+        user.refresh_from_db()
+        self.assertTrue(user.is_email_verified)
+
+    @override_settings(GOOGLE_OAUTH_CLIENT_ID='test-client-id')
+    @patch('users.views.id_token.verify_oauth2_token')
+    def test_google_login_does_not_create_new_account_without_registration_intent(self, verify_token):
+        verify_token.return_value = self.claims
+
+        response = self.client.post('/api/users/google-auth/', {
+            'credential': 'valid-google-token',
+            'intent': 'login',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data['code'], 'google_account_not_found')
+
+    @override_settings(GOOGLE_OAUTH_CLIENT_ID='test-client-id')
+    @patch('users.views.id_token.verify_oauth2_token')
+    def test_google_auth_rejects_unverified_email(self, verify_token):
+        verify_token.return_value = {**self.claims, 'email_verified': False}
+
+        response = self.client.post('/api/users/google-auth/', {
+            'credential': 'valid-google-token',
+            'intent': 'register',
+            'accepted_terms': True,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data['code'], 'unverified_google_email')
 
 
 class LogoutViewTests(TestCase):

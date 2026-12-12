@@ -2,10 +2,11 @@ import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { API_BASE_URL } from "../Base";
+import GoogleAuthButton from "./auth/GoogleAuthButton";
 
 const RegisterForm = () => {
     const navigate = useNavigate();
-    const { user, updateAuthState } = useAuth();
+    const { user, updateAuthState, loginWithGoogle, markSessionActivity } = useAuth();
     const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim() || "";
 
     const [email, setEmail] = useState("");
@@ -107,6 +108,7 @@ const RegisterForm = () => {
                     isAuthenticated: true,
                     loading: false
                 });
+                markSessionActivity();
                 setSuccess(data?.message || "Registro exitoso. Tu cuenta está lista para iniciar sesión.");
             } else {
                 // Manejar códigos de error específicos del backend
@@ -152,6 +154,34 @@ const RegisterForm = () => {
             } else {
                 setError(err.message || "Error de conexión. Intenta más tarde.");
             }
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleGoogleCredential = async (credential) => {
+        if (loading) return;
+        if (!acceptedTerms) {
+            setError("Debes aceptar los términos y condiciones para crear una cuenta");
+            return;
+        }
+
+        setError("");
+        setLoading(true);
+        try {
+            const data = await loginWithGoogle(credential, {
+                intent: "register",
+                acceptedTerms: true,
+                referralCode,
+            });
+            setSuccess(
+                data.created
+                    ? "Cuenta creada con Google."
+                    : "Sesión iniciada con tu cuenta de Google."
+            );
+            navigate("/dashboard", { replace: true });
+        } catch (googleError) {
+            setError(googleError.message || "No se pudo registrar con Google.");
         } finally {
             setLoading(false);
         }
@@ -272,6 +302,11 @@ const RegisterForm = () => {
                         </Link>.
                     </label>
                 </div>
+
+                <GoogleAuthButton
+                    onCredential={handleGoogleCredential}
+                    disabled={loading}
+                />
 
                 <button
                     type="submit"

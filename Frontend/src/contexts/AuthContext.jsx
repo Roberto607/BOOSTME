@@ -1,9 +1,26 @@
 // src/contexts/AuthContext.jsx
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { API_BASE_URL } from '../Base';
 
 const AuthContext = createContext();
+const AUTH_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+const AUTH_ACTIVITY_STORAGE_KEY = 'boostme-auth-last-activity';
+
+const getLastActivity = () => {
+    const storedValue = window.localStorage.getItem(AUTH_ACTIVITY_STORAGE_KEY);
+    if (!storedValue) return null;
+    const timestamp = Number(storedValue);
+    if (!Number.isFinite(timestamp) || timestamp <= 0 || timestamp > Date.now()) {
+        window.localStorage.removeItem(AUTH_ACTIVITY_STORAGE_KEY);
+        return null;
+    }
+    return timestamp;
+};
+
+const recordLastActivity = () => {
+    window.localStorage.setItem(AUTH_ACTIVITY_STORAGE_KEY, String(Date.now()));
+};
 
 export const useAuth = () => {
     const context = useContext(AuthContext);
@@ -16,6 +33,8 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
     const navigate = useNavigate();
     const location = useLocation();
+    const expirationInProgressRef = useRef(false);
+    const lastActivityWriteRef = useRef(0);
     const [authState, setAuthState] = useState(() => {
         if (typeof window === 'undefined') {
             return { isAuthenticated: false, user: null, accessToken: null, loading: true };
@@ -46,6 +65,36 @@ export const AuthProvider = ({ children }) => {
         });
     }, [updateAuthState]);
 
+    const markSessionActivity = useCallback(() => {
+        recordLastActivity();
+        lastActivityWriteRef.current = Date.now();
+        expirationInProgressRef.current = false;
+    }, []);
+
+    const expireSession = useCallback(async (redirectToLogin = true) => {
+        if (expirationInProgressRef.current) return;
+        expirationInProgressRef.current = true;
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/logout/`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({})
+            });
+            if (!response.ok) {
+                throw new Error(`Error al invalidar la sesión (${response.status})`);
+            }
+        } catch (error) {
+            console.error('No se pudo invalidar la sesión vencida:', error);
+        } finally {
+            window.localStorage.removeItem(AUTH_ACTIVITY_STORAGE_KEY);
+            expirationInProgressRef.current = false;
+            clearAuthData();
+            if (redirectToLogin) navigate('/login', { replace: true });
+        }
+    }, [clearAuthData, navigate]);
+
     const buildAuthHeaders = useCallback((headers = {}) => {
         const finalHeaders = { ...headers };
         if (authState.accessToken) {
@@ -57,7 +106,10 @@ export const AuthProvider = ({ children }) => {
     // Helpers para exponer setters compatibles con componentes existentes
     const setUser = useCallback((user) => updateAuthState({ user }), [updateAuthState]);
     const setAccessToken = useCallback((accessToken) => updateAuthState({ accessToken }), [updateAuthState]);
-    const setIsAuthenticated = useCallback((isAuthenticated) => updateAuthState({ isAuthenticated }), [updateAuthState]);
+    const setIsAuthenticated = useCallback((isAuthenticated) => {
+        if (isAuthenticated) markSessionActivity();
+        updateAuthState({ isAuthenticated });
+    }, [markSessionActivity, updateAuthState]);
 
     const updateUserProfile = useCallback(async (formData) => {
         try {
@@ -128,7 +180,9 @@ export const AuthProvider = ({ children }) => {
 
             if (!response.ok) {
                 const errData = await parseJsonSafe(response);
-                console.error('Refresh token failed:', errData);
+                if (errData?.code !== 'missing_refresh_token') {
+                    console.error('Refresh token failed:', errData);
+                }
                 return null;
             }
 
@@ -156,8 +210,7 @@ export const AuthProvider = ({ children }) => {
                 credentials: 'include',
                 body: JSON.stringify({
                     username: credentials.username.trim(),
-                    password: credentials.password.trim(),
-                    remember_me: credentials.remember_me
+                    password: credentials.password.trim()
                 })
             });
 
@@ -191,13 +244,45 @@ export const AuthProvider = ({ children }) => {
                 accessToken: data.access || null,
                 loading: false
             });
+            markSessionActivity();
 
             return data;
         } catch (error) {
             console.error("Error en login:", error);
             throw error;
         }
-    }, [updateAuthState]);
+    }, [markSessionActivity, updateAuthState]);
+
+    const loginWithGoogle = useCallback(async (credential, options = {}) => {
+        const response = await fetch(`${API_BASE_URL}/google-auth/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+                credential,
+                intent: options.intent || 'login',
+                accepted_terms: Boolean(options.acceptedTerms),
+                referral_code: options.referralCode || ''
+            })
+        });
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+            throw new Error(data?.error || 'No se pudo iniciar sesión con Google.');
+        }
+        if (!data?.user || typeof data.access !== 'string' || !data.access) {
+            throw new Error('El servidor no devolvió una sesión válida de Google.');
+        }
+
+        updateAuthState({
+            isAuthenticated: true,
+            user: data.user,
+            accessToken: data.access,
+            loading: false
+        });
+        markSessionActivity();
+        return data;
+    }, [markSessionActivity, updateAuthState]);
 
     const logout = useCallback(async () => {
         const response = await fetch(`${API_BASE_URL}/logout/`, {
@@ -215,11 +300,50 @@ export const AuthProvider = ({ children }) => {
         }
 
         clearAuthData();
+        window.localStorage.removeItem(AUTH_ACTIVITY_STORAGE_KEY);
         navigate('/');
     }, [buildAuthHeaders, navigate, clearAuthData]);
 
     // Inicialización: comprobar sesión usando cookies en el backend
     useEffect(() => {
+        const redirectAfterExpiration = !['/login', '/register'].includes(location.pathname);
+        const expireIfIdle = () => {
+            const lastActivity = getLastActivity();
+            if (!lastActivity) return false;
+            if (Date.now() - lastActivity < AUTH_IDLE_TIMEOUT_MS) return false;
+
+            updateAuthState({
+                isAuthenticated: false,
+                user: null,
+                accessToken: null,
+                loading: false
+            });
+            void expireSession(redirectAfterExpiration);
+            return true;
+        };
+
+        if (expireIfIdle()) return undefined;
+
+        const expiryInterval = window.setInterval(expireIfIdle, 15 * 1000);
+        window.addEventListener('focus', expireIfIdle);
+        const recordActivity = () => {
+            const lastActivity = getLastActivity();
+            if (!lastActivity) return;
+            const now = Date.now();
+            if (now - lastActivity >= AUTH_IDLE_TIMEOUT_MS) {
+                expireIfIdle();
+                return;
+            }
+            if (now - lastActivityWriteRef.current >= 30 * 1000) {
+                recordLastActivity();
+                lastActivityWriteRef.current = now;
+            }
+        };
+        const activityEvents = ['pointerdown', 'keydown', 'mousemove', 'scroll', 'touchstart'];
+        activityEvents.forEach((eventName) => {
+            window.addEventListener(eventName, recordActivity, { passive: true });
+        });
+
         const initializeAuth = async () => {
             try {
                 let res = await fetch(`${API_BASE_URL}/status/`, {
@@ -247,12 +371,19 @@ export const AuthProvider = ({ children }) => {
                 }
 
                 const data = await res.json();
+                if (!getLastActivity()) {
+                    await expireSession(redirectAfterExpiration);
+                    return;
+                }
+                if (expireIfIdle()) return;
                 updateAuthState({
                     isAuthenticated: true,
                     user: data.user || null,
                     accessToken: null,
                     loading: false
                 });
+                recordLastActivity();
+                lastActivityWriteRef.current = Date.now();
             } catch (error) {
                 console.error("Error al inicializar autenticación:", error);
                 updateAuthState({ loading: false, isAuthenticated: false, user: null, accessToken: null });
@@ -274,7 +405,8 @@ export const AuthProvider = ({ children }) => {
             '/terms'
         ];
 
-        const isPublicPath = publicPaths.includes(location.pathname) ||
+        const isPublicPath = (publicPaths.includes(location.pathname)
+            && location.pathname !== '/') ||
             location.pathname.startsWith('/verify-email/') ||
             location.pathname.startsWith('/reset-password/') ||
             location.pathname.startsWith('/contact') ||
@@ -285,23 +417,45 @@ export const AuthProvider = ({ children }) => {
 
         if (isPublicPath) {
             updateAuthState({ loading: false, isAuthenticated: false, user: null, accessToken: null });
-            return;
+        } else {
+            initializeAuth();
         }
 
-        initializeAuth();
-    }, [location.pathname, refreshToken, updateAuthState, clearAuthData]);
+        return () => {
+            window.clearInterval(expiryInterval);
+            window.removeEventListener('focus', expireIfIdle);
+            activityEvents.forEach((eventName) => {
+                window.removeEventListener(eventName, recordActivity);
+            });
+        };
+    }, [location.pathname, refreshToken, updateAuthState, expireSession, buildAuthHeaders]);
 
     useEffect(() => {
         if (!authState.isAuthenticated || authState.loading) {
             return;
         }
 
-        const interval = window.setInterval(() => {
-            refreshToken().catch(() => {});
-        }, 4 * 60 * 1000);
+        const initialActivity = getLastActivity();
+        if (!initialActivity) {
+            void expireSession();
+            return undefined;
+        }
+        lastActivityWriteRef.current = initialActivity;
 
+        const refreshWhileActive = () => {
+            const lastActivity = getLastActivity();
+            if (!lastActivity || Date.now() - lastActivity >= AUTH_IDLE_TIMEOUT_MS) {
+                void expireSession();
+                return;
+            }
+            refreshToken().catch((error) => {
+                console.error('No se pudo renovar la sesión activa:', error);
+            });
+        };
+
+        const interval = window.setInterval(refreshWhileActive, 4 * 60 * 1000);
         return () => window.clearInterval(interval);
-    }, [authState.isAuthenticated, authState.loading, refreshToken]);
+    }, [authState.isAuthenticated, authState.loading, refreshToken, expireSession]);
 
     return (
         <AuthContext.Provider value={{
@@ -310,6 +464,8 @@ export const AuthProvider = ({ children }) => {
             verifyToken: () => authState.isAuthenticated,
             refreshToken,
             login,
+            loginWithGoogle,
+            markSessionActivity,
             logout,
             updateUserProfile,
             // Backwards-compatible setters

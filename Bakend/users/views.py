@@ -12,6 +12,10 @@ from django.core.mail import EmailMultiAlternatives, EmailMessage, send_mail
 from django.template.loader import render_to_string
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
+from django.db import IntegrityError
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
 from .tokens import account_activation_token
 import logging
 from rest_framework_simplejwt.views import TokenRefreshView
@@ -593,6 +597,141 @@ class LoginView(APIView):
                 'code': 'login_error',
                 'detail': str(exc) if settings.DEBUG else None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class GoogleAuthView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        if not settings.GOOGLE_OAUTH_CLIENT_ID:
+            return Response(
+                {
+                    'error': 'El inicio de sesión con Google no está configurado.',
+                    'code': 'google_auth_not_configured',
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        credential = request.data.get('credential')
+        intent = request.data.get('intent', 'login')
+        if not isinstance(credential, str) or not credential:
+            return Response(
+                {'error': 'No se recibió la credencial de Google.', 'code': 'missing_credential'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if intent not in ('login', 'register'):
+            return Response(
+                {'error': 'La operación de Google no es válida.', 'code': 'invalid_intent'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            claims = id_token.verify_oauth2_token(
+                credential,
+                GoogleRequest(),
+                settings.GOOGLE_OAUTH_CLIENT_ID,
+            )
+        except ValueError:
+            return Response(
+                {'error': 'La credencial de Google no es válida o expiró.', 'code': 'invalid_google_credential'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        except GoogleAuthError as error:
+            logger.warning('Google identity verification unavailable (%s).', type(error).__name__)
+            return Response(
+                {'error': 'No se pudo verificar la cuenta de Google. Inténtalo más tarde.', 'code': 'google_verification_unavailable'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        email = claims.get('email')
+        if (
+            not claims.get('sub')
+            or not isinstance(email, str)
+            or not email.strip()
+            or claims.get('email_verified') is not True
+        ):
+            return Response(
+                {'error': 'Google no confirmó una dirección de correo verificada.', 'code': 'unverified_google_email'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        email = email.strip().lower()
+        user = User.objects.filter(email__iexact=email).first()
+        created = False
+
+        if not user:
+            if intent != 'register':
+                return Response(
+                    {
+                        'error': 'No existe una cuenta con ese correo. Regístrate primero.',
+                        'code': 'google_account_not_found',
+                    },
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if request.data.get('accepted_terms') is not True:
+                return Response(
+                    {
+                        'error': 'Debes aceptar los términos y condiciones para crear una cuenta.',
+                        'code': 'terms_not_accepted',
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            full_name = (claims.get('name') or '').strip().split()
+            registration_data = {
+                'first_name': (claims.get('given_name') or (full_name[0] if full_name else 'Google'))[:150],
+                'last_name': (claims.get('family_name') or 'Usuario')[:150],
+                'email': email,
+                'password': f'{secrets.token_urlsafe(32)}aA1!',
+                'password2': '',
+                'accepted_terms': True,
+                'referral_code': request.data.get('referral_code') or '',
+            }
+            registration_data['password2'] = registration_data['password']
+
+            try:
+                with transaction.atomic():
+                    serializer = RegisterSerializer(data=registration_data)
+                    serializer.is_valid(raise_exception=True)
+                    user = serializer.save()
+                    user.set_unusable_password()
+                    user.save(update_fields=['password'])
+                    created = True
+            except IntegrityError:
+                user = User.objects.filter(email__iexact=email).first()
+                if user is None:
+                    raise
+
+        if not user.is_active:
+            return Response(
+                {'error': 'Esta cuenta está desactivada.', 'code': 'account_disabled'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if not user.is_email_verified:
+            user.is_email_verified = True
+            user.save(update_fields=['is_email_verified'])
+
+        refresh = RefreshToken.for_user(user)
+        access_token = str(refresh.access_token)
+        refresh_token = str(refresh)
+        response = Response(
+            {
+                'access': access_token,
+                'token_type': 'Bearer',
+                'expires_in': int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds()),
+                'user': UserSerializer(user, context={'request': request}).data,
+                'created': created,
+            },
+            status=status.HTTP_200_OK,
+        )
+        return _attach_jwt_cookies(
+            response,
+            access_token,
+            refresh_token,
+            int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds()),
+            int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds()),
+        )
+
 
 @method_decorator(csrf_exempt, name='dispatch')
 class VerifyWalletSignatureView(APIView):

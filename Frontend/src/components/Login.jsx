@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import GoogleAuthButton from './auth/GoogleAuthButton';
 
 const Login = () => {
     const navigate = useNavigate();
     const location = useLocation();
-    const { login } = useAuth();
+    const { login, loginWithGoogle } = useAuth();
     
     const [formData, setFormData] = useState({
         username: '',
-        password: '',
-        remember_me: false
+        password: ''
     });
     const [errors, setErrors] = useState({});
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -50,6 +50,20 @@ const Login = () => {
             }
         } catch (error) {
             setErrors({ general: error.message });
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const handleGoogleCredential = async (credential) => {
+        if (isSubmitting) return;
+        setIsSubmitting(true);
+        setErrors({});
+        try {
+            await loginWithGoogle(credential, { intent: 'login' });
+            navigate(location.state?.from || '/dashboard');
+        } catch (error) {
+            setErrors({ general: error.message || 'No se pudo iniciar sesión con Google.' });
         } finally {
             setIsSubmitting(false);
         }
@@ -109,19 +123,6 @@ const Login = () => {
                         )}
                     </div>
 
-                    {/* Remember me */}
-                    <div className="mb-4 flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            name="remember_me"
-                            checked={formData.remember_me}
-                            onChange={handleChange}
-                            disabled={isSubmitting}
-                            className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
-                        />
-                        <label className="auth-label text-sm">Recordarme</label>
-                    </div>
-
                     {/* Submit */}
                     <button
                         type="submit"
@@ -130,6 +131,11 @@ const Login = () => {
                     >
                         {isSubmitting ? 'Iniciando sesión...' : 'Iniciar sesión'}
                     </button>
+
+                    <GoogleAuthButton
+                        onCredential={handleGoogleCredential}
+                        disabled={isSubmitting}
+                    />
 
                     {/* Links */}
                     <div className="mt-4 text-center space-y-2">
