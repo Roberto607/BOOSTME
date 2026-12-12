@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { API_BASE_URL, PLANS_API_BASE_URL } from "../../Base";
-import { Wallet, Star, Check, ArrowRight, Mail, Loader2, AlertCircle } from "lucide-react";
+import { Wallet, Star, Check, ArrowRight, ArrowLeft, Mail, Loader2, AlertCircle } from "lucide-react";
 
 const buildPlansUrl = () => `${PLANS_API_BASE_URL}/plans/`;
 
@@ -358,6 +358,33 @@ const Plans = () => {
     }
   };
 
+  const returnToPlanSelection = () => {
+    if (isLoading || invoice?.status === "confirmed") return;
+
+    if (invoice?.tx_hash || invoice?.has_receipt) {
+      setError("Ya enviaste datos del pago. Completa o espera la verificación antes de cambiar de plan.");
+      return;
+    }
+
+    if (invoice) {
+      const shouldAbandonInvoice = window.confirm(
+        "El pago anterior seguirá pendiente, pero dejarás de verlo aquí. Si ya transferiste dinero, cancela y continúa con ese pago. ¿Quieres volver a elegir el plan?"
+      );
+      if (!shouldAbandonInvoice) return;
+
+      if (user?.id) {
+        window.localStorage.removeItem(`boostme-plan-payment-${user.id}`);
+      }
+    }
+
+    setSelectedPlan(null);
+    setInvoice(null);
+    setTransactionHash("");
+    setError("");
+    setMessage("");
+    invoiceNavigationRef.current = false;
+  };
+
   /* ========================
      ACTIVAR PLAN
   ======================== */
@@ -590,19 +617,20 @@ const Plans = () => {
           onSubmit={handleDeposit}
           className="bg-white p-6 rounded-2xl shadow max-w-md mx-auto w-full"
         >
-          <div className="flex justify-between bg-gray-100 p-4 rounded-lg mb-4">
-            <strong>{selectedPlan.name}</strong>
-            {invoice ? (
-              <span className="text-sm font-medium text-slate-600">Pago en proceso</span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSelectedPlan(null)}
-                className="text-blue-600 font-semibold"
-              >
-                Cambiar
-              </button>
-            )}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-100 p-4">
+            <div className="flex flex-col gap-1">
+              <strong>{selectedPlan.name}</strong>
+              {invoice && <span className="text-sm font-medium text-slate-600">Pago en proceso</span>}
+            </div>
+            <button
+              type="button"
+              onClick={returnToPlanSelection}
+              disabled={isLoading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Volver a planes
+            </button>
           </div>
 
           {message && (
